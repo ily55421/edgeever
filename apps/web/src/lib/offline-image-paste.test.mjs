@@ -138,4 +138,41 @@ describe("offline image paste", () => {
     expect(await waitFor(() => released)).toBe(true);
     editor.destroy();
   });
+
+  test("persists the note after the imported image replaces the pasted one", async () => {
+    const editor = createEditor();
+    let persisted = 0;
+
+    pasteOfflineImages(editor, clipboardEvent(), imageSlice(editor, IMAGE_URL), {
+      download: async () => [{ url: IMAGE_URL, bytes: new Uint8Array([1]), mimeType: "image/png", filename: "pasted-image-1.png" }],
+      upload: async () => ({ url: "http://127.0.0.1:9999/uploaded" }),
+      isCurrent: () => true,
+      persist: async () => { persisted++; },
+      onState: () => {},
+      onImported: () => {},
+    });
+
+    expect(await waitFor(() => persisted > 0)).toBe(true);
+    expect(persisted).toBe(1);
+    expect(documentText(editor)).toContain("http://127.0.0.1:9999/uploaded");
+    editor.destroy();
+  });
+
+  test("does not persist when the download failed", async () => {
+    const editor = createEditor();
+    let persisted = 0;
+
+    pasteOfflineImages(editor, clipboardEvent(), imageSlice(editor, IMAGE_URL), {
+      download: async () => [{ url: IMAGE_URL, error: "image_download_failed" }],
+      upload: async () => ({ url: "http://127.0.0.1:9999/unused" }),
+      isCurrent: () => true,
+      persist: async () => { persisted++; },
+      onState: () => {},
+      onImported: () => {},
+    });
+
+    expect(await waitFor(() => persisted > 0, 10)).toBe(false);
+    expect(persisted).toBe(0);
+    editor.destroy();
+  });
 });

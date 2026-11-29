@@ -80,6 +80,7 @@ export const pasteOfflineImages = (editor: Editor, event: ClipboardEvent, slice:
           }
         } catch { failed = true; }
       }
+      if (imported && current()) await options.persist?.();
     } catch { failed = true; }
     finally {
       editor.off("transaction", track);
