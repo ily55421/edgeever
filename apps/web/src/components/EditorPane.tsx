@@ -1505,7 +1505,7 @@ const RichEditorPane = ({
             },
             isCurrent: () => Boolean(resolveTarget()),
             begin: async () => (await import("@/lib/desktop-sync")).pauseDesktopSyncForImport(),
-            persist: () => persistResourceInsertionDraftRef.current(),
+            persist: async () => { await persistResourceInsertionDraftRef.current(); },
             onState: setImageUploadState,
             onImported: () => { void queryClient.invalidateQueries({ queryKey: ["resources"] }); },
           })) return true;
