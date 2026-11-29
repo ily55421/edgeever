@@ -11,7 +11,7 @@ type PasteImageOptions = {
   upload: (file: File) => Promise<{ url: string }>;
   isCurrent: () => boolean;
   begin?: () => Promise<() => void>;
-  persist?: () => Promise<void>;
+  persist?: () => Promise<unknown>;
   onState: (state: "uploading" | "idle" | "error") => void;
   onImported: () => void;
 };
