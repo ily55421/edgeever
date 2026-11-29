@@ -64,6 +64,12 @@ contextBridge.exposeInMainWorld("edgeeverDesktop", Object.freeze({
       images: snapshot.images.map(normalizeIpcBytes),
     }));
   },
+  downloadPasteImages: (urls) => {
+    if (!navigator.userActivation?.isActive) return Promise.reject(new Error("Image import requires user activation"));
+    return ipcRenderer.invoke("desktop:download-paste-images", urls).then((images) => images.map((image) => (
+      image.error ? image : { ...image, bytes: normalizeIpcBytes(image.bytes) }
+    )));
+  },
   setSessionToken: (value) => ipcRenderer.invoke("desktop:set-session-token", value),
   clearSessionToken: () => ipcRenderer.invoke("desktop:clear-session-token"),
   testPicGoConnection: (input) => ipcRenderer.invoke("desktop:picgo-test", input),

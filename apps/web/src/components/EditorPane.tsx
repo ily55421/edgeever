@@ -242,6 +242,7 @@ import {
 import { createFileBatchQueue, processFileUploadBatch } from "@/lib/file-batch";
 import { resourceToMarkdown } from "@/lib/markdown-resource-paste";
 import { pasteBlockMarkdown } from "@/lib/markdown-text-paste";
+import { pasteOfflineImages } from "@/lib/offline-image-paste";
 import { MEMO_ID_REMAPPED_EVENT, MEMO_SYNC_ACKNOWLEDGED_EVENT } from "@/lib/sync-events";
 import { useStandaloneMobileEditor } from "@/hooks/useStandaloneMobileEditor";
 import { statusSettleMotion } from "@/lib/motion";
@@ -1484,8 +1485,30 @@ const RichEditorPane = ({
         return true;
       },
       transformPastedHTML: (html) => wrapDetailsContentHtml(html),
-      handlePaste: (view, event) => {
+      handlePaste: (view, event, slice) => {
         const files = getResourceFilesFromDataTransfer(event.clipboardData);
+        const desktop = window.edgeeverDesktop;
+        const currentEditor = editorRef.current;
+        const currentMemo = memoRef.current;
+        if (desktop?.isOffline && desktop.downloadPasteImages && currentEditor && currentMemo && !currentMemo.isDeleted) {
+          const requestedMemoId = currentMemo.id;
+          const requestedInstanceKey = editorInstanceMemoIdentityRef.current.instanceKey;
+          const resolveTarget = () => resolveEditorInsertionMemoId(
+            editorInstanceMemoIdentityRef.current, requestedInstanceKey, requestedMemoId, memoRef.current?.id,
+          );
+          if (pasteOfflineImages(currentEditor, event, slice, {
+            download: (urls) => desktop.downloadPasteImages!(urls),
+            upload: (file) => {
+              const targetMemoId = resolveTarget();
+              if (!targetMemoId) throw new Error("The active note changed during image import");
+              return uploadEditorResource(targetMemoId, file, true);
+            },
+            isCurrent: () => Boolean(resolveTarget()),
+            begin: async () => (await import("@/lib/desktop-sync")).pauseDesktopSyncForImport(),
+            onState: setImageUploadState,
+            onImported: () => { void queryClient.invalidateQueries({ queryKey: ["resources"] }); },
+          })) return true;
+        }
 
         if (files.length === 0) {
           return pasteBlockMarkdown(view, event.clipboardData);

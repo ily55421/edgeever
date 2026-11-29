@@ -50,6 +50,7 @@ import { formatGlobalShortcutForHumans, globalShortcutAccelerator, globalShortcu
 import { trayIconPath } from "./tray-icon.mjs";
 import { writeFileClipboard, writeImageClipboard, writeRichClipboard, writeTextClipboard } from "./clipboard-write.mjs";
 import { registerClipboardReadIpc } from "./clipboard-read.mjs";
+import { registerPasteImageIpc } from "./paste-images.mjs";
 import { registerAttachmentOpenIpc } from "./attachment-open.mjs";
 import { createAttachmentWritebackManager, replaceAttachmentResource, writeAttachmentFile } from "./attachment-writeback.mjs";
 import { registerAttachmentWritebackIpc } from "./attachment-writeback-ipc.mjs";
@@ -1842,6 +1843,12 @@ const startApplication = async () => {
     clipboard,
     getMainWindow: () => mainWindow,
     getRendererUrl: desktopRendererEntryUrl,
+  });
+  registerPasteImageIpc(ipcMain, {
+    enabled: offlineMode,
+    userAgent: session.defaultSession.getUserAgent(),
+    authorize: (event) => isAppRendererSender(event) && !event.sender.isDestroyed()
+      && isAllowedAppNavigation(event.senderFrame.url, desktopRendererEntryUrl()),
   });
   ipcMain.handle("desktop:set-session-token", async (event, value) => {
     if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame || instanceChangePending) throw new Error("Session update forbidden");
