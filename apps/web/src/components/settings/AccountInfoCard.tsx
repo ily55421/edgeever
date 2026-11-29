@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getConfiguredDesktopApiBaseUrl } from "@/lib/api";
+import { isDesktopOfflineMode } from "@/lib/network-status";
 import {
   SETTINGS_CARD_HEADER_CLASSNAME,
   SETTINGS_CARD_ICON_CLASSNAME,
@@ -17,6 +18,7 @@ export const AccountInfoCard = ({ user, isLoggingOut, onLogout }: {
 }) => {
   const { t } = useTranslation();
   const desktopClient = typeof window !== "undefined" && window.edgeeverDesktop?.isAvailable === true;
+  const localMode = isDesktopOfflineMode();
   const instanceUrl = desktopClient
     ? getConfiguredDesktopApiBaseUrl()
     : typeof window !== "undefined" ? window.location.origin : "";
@@ -51,27 +53,42 @@ export const AccountInfoCard = ({ user, isLoggingOut, onLogout }: {
               </p>
             </div>
           </div>
-          <Button
-            size="sm"
-            variant="outline"
-            className="shrink-0"
-            disabled={isLoggingOut}
-            onClick={onLogout}
-          >
-            {isLoggingOut ? t("session.loggingOut") : t("session.logout")}
-          </Button>
+          {localMode ? (
+            <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+              {t("notebookPane.sync.offline")}
+            </span>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              className="shrink-0"
+              disabled={isLoggingOut}
+              onClick={onLogout}
+            >
+              {isLoggingOut ? t("session.loggingOut") : t("session.logout")}
+            </Button>
+          )}
         </div>
+        {localMode && (
+          <p role="status" className="text-xs leading-5 text-slate-500">
+            离线版由应用管理本地账户，账户与密码修改、双重验证及登录设备管理不可用，以确保下次自动登录。
+            {" / "}
+            The offline edition manages this local account automatically. Account and password changes, two-factor authentication, and login device management are unavailable to preserve automatic sign-in.
+          </p>
+        )}
         {instanceUrl && (
           <div className="space-y-1 border-t border-slate-100 pt-3 text-xs leading-5 text-slate-500">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span>{t("session.currentInstance")}</span>
               <span className="break-all font-mono text-slate-700">{instanceUrl}</span>
             </div>
-            <p>
-              {desktopClient
-                ? t("session.signOutDescription")
-                : t("session.webSignOutDescription")}
-            </p>
+            {!localMode && (
+              <p>
+                {desktopClient
+                  ? t("session.signOutDescription")
+                  : t("session.webSignOutDescription")}
+              </p>
+            )}
           </div>
         )}
       </CardContent>

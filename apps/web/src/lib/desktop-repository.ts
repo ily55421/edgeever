@@ -21,6 +21,7 @@ import {
 import { localizeDefaultMemoTemplate } from "@edgeever/shared/memo-template-seeds";
 import type { EdgeEverRepository } from "@/lib/repository";
 import { api, getConfiguredDesktopApiBaseUrl } from "@/lib/api";
+import { isBrowserOffline } from "@/lib/network-status";
 import { createStagedResourceListItem, mapMarkdownResourceUrls, mapTiptapResourceUrls, toApiResourceUrl, toDesktopResourceUrl } from "@/lib/desktop-resources";
 import {
   applyStagedResourceUrlRewrites,
@@ -219,7 +220,7 @@ export const createDesktopRepository = (): EdgeEverRepository => ({
   listTemplates: async () => {
     const local = await request("template.list", {});
     const refresh = async () => {
-      if (typeof navigator !== "undefined" && !navigator.onLine) return;
+      if (isBrowserOffline()) return;
       try {
         const remote = await api.listTemplates();
         await Promise.all(remote.templates.map((template) => request("template.cache", { template })));
@@ -231,7 +232,7 @@ export const createDesktopRepository = (): EdgeEverRepository => ({
       void refresh();
       return local;
     }
-    if (typeof navigator !== "undefined" && !navigator.onLine) return local;
+    if (isBrowserOffline()) return local;
     const remote = await api.listTemplates();
     await Promise.all(remote.templates.map((template) => request("template.cache", { template })));
     return remote;
@@ -277,7 +278,7 @@ export const createDesktopRepository = (): EdgeEverRepository => ({
     const staged = await listStagedResources();
     const localResult = () => mergeStagedResources(resolveResourceUrls(local));
     const refresh = async () => {
-      if (typeof navigator !== "undefined" && !navigator.onLine) return;
+      if (isBrowserOffline()) return;
       try {
         const remote = await api.listResources();
         await Promise.all(remote.resources.map((resource) => request("resource.cache", { resource })));
@@ -289,7 +290,7 @@ export const createDesktopRepository = (): EdgeEverRepository => ({
       void refresh();
       return localResult();
     }
-    if (typeof navigator !== "undefined" && !navigator.onLine) return localResult();
+    if (isBrowserOffline()) return localResult();
     try {
       const remote = await api.listResources();
       await Promise.all(remote.resources.map((resource) => request("resource.cache", { resource })));
@@ -348,7 +349,7 @@ export const createDesktopRepository = (): EdgeEverRepository => ({
   },
 
   duplicateMemo: async (memoId, input = {}) => {
-    if (typeof navigator !== "undefined" && !navigator.onLine) throw new Error("memo_duplicate_offline");
+    if (isBrowserOffline()) throw new Error("memo_duplicate_offline");
     // The server copies the note, so its local edits are synchronized first.
     const { syncDesktopData } = await import("@/lib/desktop-sync");
     await syncDesktopData();
@@ -482,7 +483,7 @@ export const createDesktopRepository = (): EdgeEverRepository => ({
 
   listMemoRevisions: async (memoId) => {
     const local = await request("memo.revisions", { memoId, limit: 100 });
-    if (typeof navigator !== "undefined" && !navigator.onLine) return local;
+    if (isBrowserOffline()) return local;
     try {
       const remote = await api.listMemoRevisions(memoId);
       await Promise.all(remote.revisions.map((revision) => request("memo.revision.cache", { revision })));

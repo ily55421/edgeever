@@ -283,6 +283,30 @@ registerPublicTableFormRoutes(app);
 registerPublicPendingResourceRoutes(app);
 registerPublicPublishImageRoutes(app);
 
+// The offline launcher owns the account credentials and cannot complete an
+// interactive password or MFA sign-in. Enforce this before auth/admin routes.
+app.use("/api/v1/*", async (c, next) => {
+  if (c.env.EDGE_EVER_OFFLINE !== "1" || c.req.method === "OPTIONS") {
+    await next();
+    return;
+  }
+
+  const path = c.req.path;
+  const userAdministration = path === "/api/v1/users" || path.startsWith("/api/v1/users/");
+  const authPath = path === "/api/v1/auth" || path.startsWith("/api/v1/auth/");
+  const launcherAuth = (path === "/api/v1/auth/login" && c.req.method === "POST")
+    || (path === "/api/v1/auth/session" && c.req.method === "GET");
+  if (userAdministration || (authPath && !launcherAuth)) {
+    return apiError(
+      c,
+      "offline_feature_unavailable",
+      "Account security changes and user administration are unavailable in the offline edition.",
+      403,
+    );
+  }
+  await next();
+});
+
 registerAuthRoutes(app, {
   authenticateRequest: (...args) => authenticateRequest(...args),
   authenticateSession: (...args) => authenticateSession(...args),

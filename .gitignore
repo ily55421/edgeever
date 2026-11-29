@@ -19,6 +19,9 @@ apps/extension/web-ext-artifacts/
 # Built store packages. Listing screenshots and promo tiles in this folder stay tracked.
 apps/extension/store-assets/*.zip
 release/desktop/
+release/desktop-offline/
+release/offline-server/
+apps/web/dist-offline/
 coverage/
 playwright-report/
 test-results/
@@ -60,3 +63,6 @@ apps/mobile/ios/
 /assets/brand/edgeever-concept-13.png
 /docs/notion-ai-feature-landscape.en-US.md
 /docs/notion-ai-feature-landscape.zh-CN.md
+
+# Local agent planning notes.
+/.zcode/

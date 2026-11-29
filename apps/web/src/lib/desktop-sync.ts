@@ -17,6 +17,7 @@ import {
   type TiptapDoc,
 } from "@edgeever/shared";
 import { api, ApiRequestError } from "@/lib/api";
+import { isBrowserOffline, isBrowserOnline } from "@/lib/network-status";
 import { isDesktopResourceRuntime, mapMarkdownResourceUrls, mapTiptapResourceUrls, toApiResourceUrl } from "@/lib/desktop-resources";
 import { readEmergencyDraft } from "@/lib/emergency-draft";
 import { notebookDeleteIdsFromPayload } from "@/lib/notebook-delete";
@@ -129,7 +130,7 @@ const remapStagedResourceMemoIds = async (memoIdMappings: ReadonlyMap<string, st
 };
 
 const syncStagedResources = async (memoIdMappings: Map<string, string>) => {
-  if (!isDesktopResourceRuntime() || (typeof navigator !== "undefined" && !navigator.onLine)) return { attempted: 0, synced: 0, failed: 0, rewrites: [] as StagedResourceRewrite[], cleanupRewrites: [] as StagedResourceRewrite[], stagedIds: [] as string[] };
+  if (!isDesktopResourceRuntime() || isBrowserOffline()) return { attempted: 0, synced: 0, failed: 0, rewrites: [] as StagedResourceRewrite[], cleanupRewrites: [] as StagedResourceRewrite[], stagedIds: [] as string[] };
   const bridge = window.edgeeverDesktop!;
   const [staged, aliases] = await Promise.all([
     bridge.listStagedResources(),
@@ -905,7 +906,7 @@ export const syncDesktopData = () => {
   activeSync = (async () => {
     const memoIdMappings = new Map<string, string>();
     const syncedMemos = new Map<string, DesktopRpcResponses["memo.get"]["memo"]>();
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
+    if (isBrowserOffline()) {
       return { attempted: 0, synced: 0, failed: 0, conflicted: 0, memoIdMappings, syncedMemos };
     }
     let phase: DesktopSyncPhase = "sync_creates";
@@ -945,7 +946,7 @@ export const syncDesktopData = () => {
       const remaining = await request("sync.status", {});
       // A durable failed or conflicted outbox item must not freeze unrelated
       // remote changes. The payload remains recoverable while pulls continue.
-      if (shouldPullDesktopChanges(remaining, typeof navigator === "undefined" || navigator.onLine)) {
+      if (shouldPullDesktopChanges(remaining, isBrowserOnline())) {
         phase = "pull_remote_changes";
         await pullRemoteChanges();
       }
@@ -968,7 +969,7 @@ export const syncDesktopData = () => {
       // freeze cloud downloads. Pull only after the sidecar proves there is no
       // local upload in progress; pending drafts continue to block the pull.
       try {
-        const online = typeof navigator === "undefined" || navigator.onLine;
+        const online = isBrowserOnline();
         const remaining = await request("sync.status", {});
         if (shouldAttemptDesktopRecoveryPull(phase, remaining, online)) {
           await pullRemoteChanges();

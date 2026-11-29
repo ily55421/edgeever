@@ -1,3 +1,4 @@
+import { isDesktopOfflineMode } from "./network-status";
 import { assertBrowserImgBedEndpoint, browserImgBed } from "./imgbed-browser";
 import { expandImgBedFolder, imgBedAutoRetry, IMGBED_NAME_TYPES, IMGBED_UPLOAD_CHANNELS, type ImgBedNameType, type ImgBedUploadChannel } from "./imgbed";
 
@@ -71,10 +72,10 @@ export const writePicGoPreference = (value: PicGoPreference): PicGoPreference =>
   return stored;
 };
 
-export const hasPicGoBridge = () => Boolean(window.edgeeverDesktop?.uploadPicGoImage && window.edgeeverDesktop?.testPicGoConnection);
+export const hasPicGoBridge = () => !isDesktopOfflineMode() && Boolean(window.edgeeverDesktop?.uploadPicGoImage && window.edgeeverDesktop?.testPicGoConnection);
 // Older desktop hosts lack the channel list; the settings page then keeps manual entry.
-export const hasImgBedChannelsBridge = () => Boolean(window.edgeeverDesktop?.listImgBedChannels);
-export const hasImgBedBridge = () => Boolean(window.edgeeverDesktop?.uploadImgBedImage && window.edgeeverDesktop?.testImgBedConnection);
+export const hasImgBedChannelsBridge = () => !isDesktopOfflineMode() && Boolean(window.edgeeverDesktop?.listImgBedChannels);
+export const hasImgBedBridge = () => !isDesktopOfflineMode() && Boolean(window.edgeeverDesktop?.uploadImgBedImage && window.edgeeverDesktop?.testImgBedConnection);
 
 // A desktop host without ImgBed IPC must keep its existing capability gate.
 export const isBrowserImgBed = () => !window.edgeeverDesktop;

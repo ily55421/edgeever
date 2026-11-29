@@ -477,6 +477,25 @@ describe("desktop repository templates", () => {
   });
 });
 
+test("local desktop fills template and resource caches with navigator offline", async () => {
+  const cached = [];
+  await withSidecar({
+    "template.list": () => ({ templates: [] }),
+    "template.cache": ({ template }) => { cached.push(template.id); return { ok: true }; },
+    "resource.list": () => ({ resources: [], summary: emptySummary }),
+    "resource.cache": ({ resource }) => { cached.push(resource.id); return { ok: true }; },
+  }, async ({ stubApi }) => {
+    stubApi({
+      listTemplates: async () => ({ templates: [desktopTemplate("tpl-local-service")] }),
+      listResources: async () => ({ resources: [desktopResource("res-local-service")], summary: { ...emptySummary, totalCount: 1 } }),
+    });
+    const repository = createDesktopRepository();
+    expect((await repository.listTemplates()).templates[0].id).toBe("tpl-local-service");
+    expect((await repository.listResources()).resources[0].url).toBe("edgeever-resource://resource/res-local-service");
+    expect(cached).toEqual(["tpl-local-service", "res-local-service"]);
+  }, { online: false, bridge: { isOffline: true, apiBaseUrl: "http://127.0.0.1:45678" } });
+});
+
 describe("desktop repository resources", () => {
   test("caches uploaded resources in the sidecar and serves them through the desktop protocol", async () => {
     await withSidecar({ "resource.cache": () => ({ ok: true }) }, async ({ calls, stubApi }) => {

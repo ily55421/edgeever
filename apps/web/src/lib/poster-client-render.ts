@@ -1,6 +1,7 @@
 import { parsePosterDocument, type PosterDocument } from '@edgeever/shared';
 import { api, ApiRequestError, openPosterRenderEvents } from './api';
 import { subscribeToPosterRenders } from './poster-render-subscription';
+import { isBrowserOnline } from './network-status';
 
 export async function applyClientPosterTemplate(document: PosterDocument, templateId: string, zh: boolean) {
   const { applyPosterDesign } = await import('./poster-design/templates');
@@ -14,7 +15,7 @@ export function startPosterClientRenderer(onSaved: () => Promise<void>, zh: bool
   let stopped = false;
 
   const drain = async () => {
-    while (!stopped && navigator.onLine !== false) {
+    while (!stopped && isBrowserOnline()) {
       const { job } = await client.claimPosterRender();
       if (!job) return;
       let previewId: string | undefined;

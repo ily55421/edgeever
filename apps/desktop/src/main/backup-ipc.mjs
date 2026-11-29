@@ -1,8 +1,9 @@
 // Keep paths and saved credentials in the main process. Renderers receive status only.
-export const registerBackupIpc = ({ ipcMain, manager, getWindow, dialog, shell }) => {
+export const registerBackupIpc = ({ ipcMain, manager, getWindow, dialog, shell, offline = false }) => {
   ipcMain.handle("desktop:backup", async (event, action, input) => {
     if (event.sender !== getWindow()?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error("Backup requests must come from the main frame");
     try {
+      if (offline && String(action).startsWith("offsite-")) throw Object.assign(new Error("异地备份在纯离线版中不可用 / Offsite backup is unavailable in the offline edition"), { code: "offline_feature_unavailable" });
       const checkScope = () => {
         if (!input?.backupSetId || input.backupSetId !== manager.status()?.backupSetId) throw Object.assign(new Error("The backup account changed. Review the current target and try again."), { code: "backup_account_changed" });
       };

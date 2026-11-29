@@ -47,7 +47,7 @@ import {
   type MobileEditorReturnPreview,
 } from "@/lib/mobile-editor";
 import { cn } from "@/lib/utils";
-import { isBrowserOffline, isBrowserOnline } from "@/lib/network-status";
+import { getDesktopQueryNetworkMode, isBrowserOffline, isBrowserOnline, isDesktopOfflineMode } from "@/lib/network-status";
 import { createDefaultDiagramDocument, createDefaultInfographicDocument, hasPosterDocumentMarker, posterFallbackMarkdown, serializePosterDocument, createDefaultTableDocument, diagramFallbackMarkdown, getNotebookDescendantIds, getNotebookScopeIds, hasTableDocumentMarker, infographicFallbackMarkdown, markdownToDoc, parseDiagramDocument, parseInfographicDocument, parseTableDocument, serializeDiagramDocument, serializeInfographicDocument, serializeTableDocument, tableFallbackMarkdown, type NoteCreateKind, type Notebook, type AuthUser, type MemoSummary, type MemoDetail, type MemoTemplate as SavedMemoTemplate, getMemoDisplayTitle } from "@edgeever/shared";
 import { toggleMobileMemoSelection } from "@edgeever/shared/mobile-ui";
 import type {
@@ -339,7 +339,7 @@ export const WorkspaceApp = ({
     };
   }, [pluginHost]);
   useEffect(() => {
-    if (!pluginHostReady) return;
+    if (!pluginHostReady || isDesktopOfflineMode()) return;
     let active = true;
     let running = false;
     let lastCheckedAt = Number.NEGATIVE_INFINITY;
@@ -733,7 +733,7 @@ export const WorkspaceApp = ({
   const notebooksQueryOptions = {
     queryKey: ["notebooks"],
     queryFn: () => repository.listNotebooks(),
-    networkMode: "offlineFirst" as const,
+    networkMode: getDesktopQueryNetworkMode(),
   };
   const notebooksQuery = useQuery(notebooksQueryOptions);
 
@@ -1132,7 +1132,7 @@ export const WorkspaceApp = ({
   );
   const memosQuery = useInfiniteQuery({
     // Repository reads can resolve from IndexedDB without a network request.
-    networkMode: "offlineFirst",
+    networkMode: getDesktopQueryNetworkMode(),
     queryKey: ["memos", memoView, selectedNotebookId, search, memoFilterMode, memoSortMode, selectedNotebookScopeIds, selectedTag],
     queryFn: ({ pageParam }) => repository.listMemos({
         includeTotal: !pageParam,
@@ -1219,14 +1219,14 @@ export const WorkspaceApp = ({
   }, [rendererRecoveryMode, selectedMemoId]);
 
   const memoQuery = useQuery({
-    networkMode: "offlineFirst",
+    networkMode: getDesktopQueryNetworkMode(),
     queryKey: detailMemoId ? memoDetailQueryKey(detailMemoId, memoView) : ["memo", detailMemoId, memoView],
     queryFn: () => repository.getMemo(detailMemoId as string, memoView === "trash"),
     enabled: Boolean(detailMemoId),
   });
   const prefetchMemoDetail = useCallback((memoId: string) => {
     void queryClient.prefetchQuery({
-      networkMode: "offlineFirst",
+      networkMode: getDesktopQueryNetworkMode(),
       queryKey: memoDetailQueryKey(memoId, memoView),
       queryFn: () => repository.getMemo(memoId, memoView === "trash"),
     });

@@ -63,6 +63,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { api } from "@/lib/api";
+import { isBrowserOffline } from "@/lib/network-status";
 import type { EdgeEverRepository } from "@/lib/repository";
 import {
   Canvas,
@@ -1154,7 +1155,7 @@ export default function PosterEditorPane({
     run(async () => {
       const sourceId = document.sourceMemoId;
       if (!sourceId) return;
-      if (!navigator.onLine) throw new Error(t("poster.offline"));
+      if (isBrowserOffline()) throw new Error(t("poster.offline"));
       if (!(await saveRef.current())) return;
       const { memo: source } = await repository.getMemo(sourceId);
       if (
@@ -1260,7 +1261,7 @@ export default function PosterEditorPane({
         !["image/png", "image/jpeg", "image/webp"].includes(file.type)
       )
         throw new Error(t("poster.imageLimit"));
-      if (!navigator.onLine) throw new Error(t("poster.offline"));
+      if (isBrowserOffline()) throw new Error(t("poster.offline"));
       if (!replaceId && current.current.document.elements.length >= 500)
         throw new Error(t("poster.invalid"));
       const bitmap = await createImageBitmap(file);

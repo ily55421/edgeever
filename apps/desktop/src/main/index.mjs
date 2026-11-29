@@ -1,7 +1,8 @@
 import { app, autoUpdater as nativeAutoUpdater, Notification, BrowserWindow, Menu, Tray, globalShortcut, nativeImage, ipcMain, session, net, protocol, shell, dialog, safeStorage, clipboard, ClipboardItem, powerMonitor, desktopCapturer, screen, utilityProcess } from "electron";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { offlineRequestAllowed, startOfflineServer } from "./offline-server.mjs";
 import { appendFile, mkdir, open, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { backgroundNodeExecutable } from "./background-node.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -106,6 +107,25 @@ import {
 const { autoUpdater } = electronUpdater;
 const headingShortcutGuard = createHeadingShortcutGuard();
 const noteWindowHeadingShortcutGuards = new WeakMap();
+
+const offlineMode = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).edgeeverOffline === true;
+if (offlineMode) {
+  app.setName("EdgeEver Offline");
+  const userDataOverride = app.commandLine.getSwitchValue("user-data-dir");
+  app.setPath("userData", userDataOverride ? resolve(userDataOverride) : join(app.getPath("appData"), "EdgeEver Offline"));
+  app.commandLine.appendSwitch("disable-background-networking");
+}
+let offlineServer = null;
+const requireOnlineEdition = () => {
+  if (offlineMode) throw new Error("此功能需要联网，纯离线版不可用 / This feature is unavailable in the offline edition");
+};
+const openExternal = async (url) => {
+  if (offlineMode) {
+    await dialog.showMessageBox({ type: "info", title: "EdgeEver Offline", message: "外部链接在纯离线版中不可用 / External links are unavailable in the offline edition" });
+    return;
+  }
+  await shell.openExternal(url);
+};
 
 const linuxUpdateTestMode = process.platform === "linux"
   && process.env.GITHUB_ACTIONS === "true"
@@ -440,7 +460,7 @@ const desktopDiagnosticSystemInfo = async () => {
 const openDesktopDiagnosticIssue = async (details) => {
   const diagnostic = normalizeDesktopDiagnostic(details);
   await writeDiagnostic("renderer.issue-opened", diagnostic);
-  await shell.openExternal(buildDesktopDiagnosticIssueUrl({
+  await openExternal(buildDesktopDiagnosticIssueUrl({
     diagnostic,
     systemInfo: await desktopDiagnosticSystemInfo(),
   }));
@@ -1064,6 +1084,11 @@ const registerDesktopAppProtocol = () => {
 
 const preparePackagedRendererOrigin = async () => {
   if (!app.isPackaged || process.env.EDGE_EVER_DESKTOP_WEB_URL) return;
+  if (offlineMode) {
+    usePrivateAppProtocol = true;
+    void writeDiagnostic("renderer.origin-ready", { state: "offline-isolated" });
+    return;
+  }
   if (process.env.EDGE_EVER_FORCE_FILE_RENDERER === "1") {
     void writeDiagnostic("renderer.app-protocol-disabled");
     return;
@@ -1172,7 +1197,7 @@ const checkForDesktopUpdate = (reason, { force = false, throwOnError = false } =
 };
 
 const configureAutoUpdater = () => {
-  if (!app.isPackaged || process.env.EDGE_EVER_DISABLE_AUTO_UPDATE === "1") return;
+  if (offlineMode || !app.isPackaged || process.env.EDGE_EVER_DISABLE_AUTO_UPDATE === "1") return;
   // Observe the exact session used by electron-updater, plus net.fetch metadata.
   // No setProxy, request headers, bodies, credentials or response bodies are collected.
   for (const [name, getSession] of [
@@ -1465,7 +1490,7 @@ const createWindow = async ({ show = true } = {}) => {
   mainWindow.webContents.setWindowOpenHandler(createAppWindowOpenHandler({
     getAppUrl: () => mainWindow.webContents.getURL(),
     printPreloadPath: fileURLToPath(new URL("../preload/print.cjs", import.meta.url)),
-    openExternal: (url) => shell.openExternal(url),
+    openExternal,
   }));
 
   try {
@@ -1517,7 +1542,7 @@ const createNoteWindow = (memoId) => {
   window.webContents.setWindowOpenHandler(createAppWindowOpenHandler({
     getAppUrl: () => window.webContents.getURL(),
     printPreloadPath: fileURLToPath(new URL("../preload/print.cjs", import.meta.url)),
-    openExternal: (url) => shell.openExternal(url),
+    openExternal,
   }));
   // A window that cannot show its note is closed so the note returns to the
   // main window; ERR_ABORTED (-3) only means a navigation was superseded.
@@ -1608,13 +1633,36 @@ const startApplication = async () => {
     app.quit();
     return;
   }
-  await loadConfiguredApiBaseUrl();
-  await loadDesktopSessionToken();
-  app.setAsDefaultProtocolClient("edgeever");
+  if (offlineMode) {
+    offlineServer = await startOfflineServer({
+      executable: join(process.resourcesPath, "offline-server", "edgeever-server.exe"),
+      dataDirectory: join(app.getPath("userData"), "local-server"),
+      webDirectory: join(process.resourcesPath, "web"),
+      migrationsDirectory: join(process.resourcesPath, "migrations"),
+      locale: app.getLocale(),
+      onDiagnostic: (event, details) => { void writeDiagnostic(event, details); },
+      onExit: ({ code }) => {
+        if (!isQuitting) {
+          void writeDiagnostic("offline-server.exited", { code });
+          void dialog.showMessageBox({ type: "error", title: "EdgeEver Offline", message: "本地服务已停止，请重新启动应用。 / The local service stopped. Restart the application." }).then(() => app.quit());
+        }
+      },
+    });
+    configuredApiBaseUrl = offlineServer.baseUrl;
+    await saveDesktopSessionToken(offlineServer.sessionToken);
+    session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+      callback({ cancel: !offlineRequestAllowed(details.url, configuredApiBaseUrl) });
+    });
+    await writeDiagnostic("offline-workspace.ready", { baseUrl: configuredApiBaseUrl });
+  } else {
+    await loadConfiguredApiBaseUrl();
+    await loadDesktopSessionToken();
+    app.setAsDefaultProtocolClient("edgeever");
+  }
   recoveredAfterAbnormalExit = existsSync(crashMarkerPath());
   void writeDiagnostic(recoveredAfterAbnormalExit ? "session.recovered-after-abnormal-exit" : "session.started");
   void inspectWindowsTaskbarShortcuts({
-    platform: process.platform, packaged: app.isPackaged,
+    platform: process.platform, packaged: app.isPackaged && !offlineMode,
     appData: app.getPath("appData"), executable: app.getPath("exe"),
     readdir, readShortcutLink: (path) => shell.readShortcutLink(path), existsSync,
   }).then((result) => {
@@ -1633,7 +1681,7 @@ const startApplication = async () => {
   await loadGlobalShortcut();
   const loginItems = createLoginItemController({
     platform: process.platform,
-    packaged: app.isPackaged,
+    packaged: app.isPackaged && !offlineMode,
     executablePath: app.getPath("exe"),
     preferencePath: join(app.getPath("userData"), "login-item.json"),
     readFile,
@@ -1690,7 +1738,7 @@ const startApplication = async () => {
   });
   backupManager = new BackupManager({
     userData: app.getPath("userData"), defaultDirectory: join(app.getPath("documents"), "EdgeEver Backups"), secureStorage: safeStorage,
-    offsite: new OffsiteBackup({ userData: app.getPath("userData"), secureStorage: safeStorage }),
+    offsite: offlineMode ? null : new OffsiteBackup({ userData: app.getPath("userData"), secureStorage: safeStorage }),
     workerFactory: createBackupWorkerFactory({ utilityProcess, session: session.defaultSession }),
     version: { edgeeverVersion: app.getVersion(), buildId: app.getVersion() },
     onChange: (status) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("desktop:backup-status", status); },
@@ -1699,7 +1747,7 @@ const startApplication = async () => {
       if (Notification.isSupported()) new Notification({ title: "EdgeEver", body: desktopDialogCopy(app.getLocale()).backupComplete }).show();
     },
   });
-  registerBackupIpc({ ipcMain, manager: backupManager, getWindow: () => mainWindow, dialog, shell });
+  registerBackupIpc({ ipcMain, manager: backupManager, getWindow: () => mainWindow, dialog, shell, offline: offlineMode });
   void checkBackups();
   backupCheckTimer = setInterval(() => { void checkBackups(); }, 3600000);
   powerMonitor.on("resume", () => { void checkBackups(); });
@@ -1776,6 +1824,7 @@ const startApplication = async () => {
     if (event.sender !== mainWindow?.webContents) return;
     if (rendererStartupGuard?.complete()) void writeDiagnostic("renderer.bootstrap-ready");
   });
+  ipcMain.on("desktop:offline-mode-sync", (event) => { event.returnValue = offlineMode; });
   ipcMain.on("desktop:api-base-url-sync", (event) => { event.returnValue = configuredApiBaseUrl; });
   ipcMain.on("desktop:session-token-sync", (event) => {
     event.returnValue = isAppRendererSender(event)
@@ -1813,15 +1862,18 @@ const startApplication = async () => {
   });
   ipcMain.handle("desktop:picgo-test", (event, input) => {
     if (!isAppRendererSender(event)) throw new Error("PicGo requests must come from the main window");
+    requireOnlineEdition();
     const target = input && typeof input === "object" ? input : { endpoint: input, serverKey: "" };
     return testPicGoConnection(target.endpoint, { serverKey: target.serverKey });
   });
   ipcMain.handle("desktop:imgbed-test", (event, input) => {
     if (!isAppRendererSender(event)) throw new Error("ImgBed requests must come from the main window");
+    requireOnlineEdition();
     return testImgBedConnection(input && typeof input === "object" ? input : {});
   });
   ipcMain.handle("desktop:imgbed-channels", (event, input) => {
     if (!isAppRendererSender(event)) throw new Error("ImgBed requests must come from the main window");
+    requireOnlineEdition();
     const target = input && typeof input === "object" ? input : {};
     // Only the address and token are needed; never forward other renderer fields.
     return listImgBedChannels({ endpoint: target.endpoint, token: target.token });
@@ -1843,16 +1895,19 @@ const startApplication = async () => {
   });
   ipcMain.handle("desktop:picgo-upload", (event, input) => {
     if (!isAppRendererSender(event)) throw new Error("PicGo requests must come from the main window");
+    requireOnlineEdition();
     const sender = event.sender;
     return queuePicGoUpload({ ...input, provider: "picgo" }, () => !sender.isDestroyed() && (sender === mainWindow?.webContents || noteWindows.isNoteWindowContents(sender)));
   });
   ipcMain.handle("desktop:imgbed-upload", (event, input) => {
     if (!isAppRendererSender(event)) throw new Error("ImgBed requests must come from the main window");
+    requireOnlineEdition();
     const sender = event.sender;
     return queuePicGoUpload({ ...input, provider: "imgbed" }, () => !sender.isDestroyed() && (sender === mainWindow?.webContents || noteWindows.isNoteWindowContents(sender)));
   });
   ipcMain.handle("desktop:public-network-fetch", async (event, requestId, input) => {
     if (event.sender !== mainWindow?.webContents) throw new Error("Public network requests must come from the main window");
+    requireOnlineEdition();
     return pluginPublicNetwork.fetch(requestId, input);
   });
   ipcMain.on("desktop:cancel-public-network-fetch", (event, requestId) => {
@@ -1860,6 +1915,7 @@ const startApplication = async () => {
   });
   ipcMain.handle("desktop:ai-direct-open", async (event, requestId, input) => {
     if (!isAppRendererSender(event)) throw new Error("AI provider requests must come from the main window");
+    requireOnlineEdition();
     const sender = event.sender;
     return aiDirect.open(requestId, input, {
       onData: (bytes) => {
@@ -1883,7 +1939,7 @@ const startApplication = async () => {
     if (isAppRendererSender(event) && typeof requestId === "string") aiDirect.cancel(requestId);
   });
   const acpPathStore = createAcpPathStore(join(app.getPath("userData"), "acp-adapters", "chosen-path.json"));
-  const acpRuntime = registerAcpIpc(ipcMain, createAcpHostRuntime({
+  const acpRuntime = offlineMode ? { releaseWarmSessions: async () => {}, pruneAdapters: async () => {} } : registerAcpIpc(ipcMain, createAcpHostRuntime({
     executablePath: backgroundNodeExecutable(process.execPath),
     mcpExecutablePath: backgroundNodeExecutable(process.execPath),
     adapterStore: join(app.getPath("userData"), "acp-adapters"),
@@ -1893,7 +1949,7 @@ const startApplication = async () => {
     onDiagnostic: (details) => { void writeDiagnostic("acp.adapter-stderr", details); },
     onProcessDiagnostic: ({ event, ...details }) => { void writeDiagnostic(`acp.adapter-${event}`, details); },
     // Used only to reopen a validated CodeBuddy login page on explicit request.
-    openExternal: (url) => shell.openExternal(url),
+    openExternal,
     mcpScriptPath: app.isPackaged
       ? join(process.resourcesPath, "mcp-bridge", "edgeever-mcp-stdio.mjs")
       : join(projectRoot, "scripts", "edgeever-mcp-stdio.mjs"),
@@ -1922,8 +1978,14 @@ const startApplication = async () => {
     }),
   });
   releaseDesktopAcpSessions = () => acpRuntime.releaseWarmSessions();
+  if (offlineMode) {
+    ipcMain.handle("desktop:acp-list", () => []);
+    for (const name of ["set-mode", "choose-path", "clear-path", "probe", "install", "authenticate", "reopen-login", "prepare", "prompt"]) {
+      ipcMain.handle(`desktop:acp-${name}`, () => requireOnlineEdition());
+    }
+  }
   await acpRuntime.pruneAdapters().catch(() => {});
-  const refreshAdapters = () => { void acpRuntime.installDetected().catch(() => []).then(() => acpRuntime.updateInstalled()).catch(() => {}); };
+  const refreshAdapters = () => { if (!offlineMode) void acpRuntime.installDetected().catch(() => []).then(() => acpRuntime.updateInstalled()).catch(() => {}); };
   const firstAdapterRefresh = setTimeout(refreshAdapters, 10_000);
   firstAdapterRefresh.unref?.();
   const adapterRefreshInterval = setInterval(refreshAdapters, 24 * 60 * 60 * 1000);
@@ -2057,6 +2119,10 @@ const startApplication = async () => {
   });
   ipcMain.handle("desktop:set-api-base-url", async (event, value) => {
     if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error("Instance changes must come from the main window");
+    if (offlineMode) {
+      if (value !== configuredApiBaseUrl) throw new Error("The offline edition uses its bundled local instance");
+      return configuredApiBaseUrl;
+    }
     if (instanceChangePending) throw new Error("An instance change is already in progress");
     const normalized = typeof value === "string" ? value.trim().replace(/\/$/, "") : "";
     if (normalized) {
@@ -2385,7 +2451,7 @@ const startApplication = async () => {
   await confirmMacInstallation();
   void registerWindowsShareMenu({
     platform: process.platform,
-    packaged: app.isPackaged,
+    packaged: app.isPackaged && !offlineMode,
     exePath: process.execPath,
     locale: app.getLocale(),
     execFile,
@@ -2468,12 +2534,20 @@ app.on("before-quit", (event) => {
   attachmentSessionActive = false;
   attachmentWriteback?.suspend();
   void (async () => {
-    await noteWindows.closeAll();
-    await backupManager?.close();
-    await releaseDesktopAcpSessions().catch(() => {});
-    await stopSidecar();
-    await unlink(crashMarkerPath()).catch(() => {});
-    await writeDiagnostic("session.quit");
-    app.quit();
+    const cleanup = async (name, action) => {
+      try { await action(); }
+      catch (error) { await writeDiagnostic("session.cleanup-failed", { name, message: error.message }).catch(() => {}); }
+    };
+    try {
+      await cleanup("note-windows", () => noteWindows.closeAll());
+      await cleanup("backup", () => backupManager?.close());
+      await cleanup("acp", () => releaseDesktopAcpSessions());
+      await cleanup("sidecar", () => stopSidecar());
+    } finally {
+      await cleanup("offline-server", () => offlineServer?.stop());
+      await cleanup("crash-marker", () => unlink(crashMarkerPath()));
+      await cleanup("diagnostics", () => writeDiagnostic("session.quit"));
+      app.quit();
+    }
   })();
 });

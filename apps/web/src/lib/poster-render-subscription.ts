@@ -1,4 +1,5 @@
 import { POSTER_RENDER_AVAILABLE } from "@edgeever/shared/poster-render-events";
+import { isBrowserOffline } from "./network-status";
 
 const INITIAL_RECONNECT_MS = 1_000;
 const MAX_RECONNECT_MS = 60_000;
@@ -31,7 +32,7 @@ export function subscribeToPosterRenders(openSocket: () => WebSocket, drain: () 
   };
 
   const reconnect = () => {
-    if (stopped || reconnectTimer !== undefined || navigator.onLine === false) return;
+    if (stopped || reconnectTimer !== undefined || isBrowserOffline()) return;
     const delay = reconnectDelay * (0.75 + Math.random() * 0.25);
     reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_MS);
     reconnectTimer = setTimeout(() => {
@@ -41,7 +42,7 @@ export function subscribeToPosterRenders(openSocket: () => WebSocket, drain: () 
   };
 
   const connect = () => {
-    if (stopped || socket || navigator.onLine === false) return;
+    if (stopped || socket || isBrowserOffline()) return;
     let connection: WebSocket;
     try {
       connection = openSocket();
@@ -72,6 +73,7 @@ export function subscribeToPosterRenders(openSocket: () => WebSocket, drain: () 
     reconnectTimer = undefined;
   };
   const offline = () => {
+    if (!isBrowserOffline()) return;
     cancelReconnect();
     socket?.close();
   };

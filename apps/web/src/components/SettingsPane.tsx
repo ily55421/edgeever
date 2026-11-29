@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { lazy, Suspense, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isDesktopViewport } from "@/lib/workspace-shell";
+import { isDesktopOfflineMode } from "@/lib/network-status";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import * as m from "motion/react-m";
@@ -184,7 +185,7 @@ export const SettingsPane = ({
       label: t("sharing.managementTitle"),
       icon: Share2,
     },
-    ...(isOwner
+    ...(isOwner && !isDesktopOfflineMode()
       ? [
           {
             key: "users" as const,
@@ -280,7 +281,7 @@ export const SettingsPane = ({
           </div>
         );
       case "users":
-        return isOwner ? (
+        return isDesktopOfflineMode() ? <AccountInfoCard user={user} isLoggingOut={false} onLogout={onLogout} /> : isOwner ? (
           <SettingsGroup>
             <UserManagementCard demoMode={demoMode} />
           </SettingsGroup>
@@ -340,10 +341,12 @@ export const SettingsPane = ({
         return (
           <SettingsGroup>
             <AccountInfoCard user={user} isLoggingOut={isLoggingOut} onLogout={onLogout} />
-            <PasswordCard authRequired={authRequired} demoMode={demoMode} />
-            {demoMode ? null : <TwoFactorCard authRequired={authRequired} />}
-            {demoMode ? null : (
-              <LoginDevicesCard authRequired={authRequired} />
+            {isDesktopOfflineMode() ? null : (
+              <>
+                <PasswordCard authRequired={authRequired} demoMode={demoMode} />
+                {demoMode ? null : <TwoFactorCard authRequired={authRequired} />}
+                {demoMode ? null : <LoginDevicesCard authRequired={authRequired} />}
+              </>
             )}
           </SettingsGroup>
         );

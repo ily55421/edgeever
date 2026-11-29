@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { PICGO_STORAGE_KEY, DEFAULT_PICGO_ENDPOINT, activeExternalImageHost, readPicGoPreference, shouldUploadWithPicGo, takePicGoServerKey, uploadImageWithPicGo, writePicGoPreference } from "./picgo.ts";
+import { PICGO_STORAGE_KEY, DEFAULT_PICGO_ENDPOINT, activeExternalImageHost, canUseImgBed, canListImgBedChannels, hasPicGoBridge, readPicGoPreference, shouldUploadWithPicGo, takePicGoServerKey, uploadImageWithPicGo, writePicGoPreference } from "./picgo.ts";
 
 const noImgBed = { endpoint: "", token: "", uploadFolder: "", nameType: "default", uploadChannel: "telegram", channelName: "", serverCompress: true, autoRetry: null };
 
@@ -27,6 +27,35 @@ test("default, corrupt settings and ordinary Web runtime retain attachment uploa
   writePicGoPreference({ provider: "picgo", endpoint: DEFAULT_PICGO_ENDPOINT, serverKey: "", imgbed: noImgBed });
   expect(shouldUploadWithPicGo()).toBe(false);
   expect(await uploadImageWithPicGo(file(), copy)).toBeNull();
+});
+
+test("offline edition keeps saved external host preferences but uses local attachment storage", async () => {
+  setup();
+  let calls = 0;
+  const unavailable = async () => { calls++; throw new Error("External image hosting is disabled"); };
+  window.edgeeverDesktop = {
+    isAvailable: true, isOffline: true,
+    uploadPicGoImage: unavailable, testPicGoConnection: unavailable,
+    uploadImgBedImage: unavailable, testImgBedConnection: unavailable,
+    listImgBedChannels: unavailable,
+  };
+  for (const provider of ["picgo", "imgbed"]) {
+    writePicGoPreference({ provider, endpoint: DEFAULT_PICGO_ENDPOINT, serverKey: "", imgbed: noImgBed });
+    expect(hasPicGoBridge()).toBe(false);
+    expect(canUseImgBed()).toBe(false);
+    expect(canListImgBedChannels()).toBe(false);
+    expect(activeExternalImageHost()).toBeNull();
+    expect(shouldUploadWithPicGo()).toBe(false);
+    expect(await uploadImageWithPicGo(file(), copy)).toBeNull();
+    expect(readPicGoPreference().provider).toBe(provider);
+    window.edgeeverDesktop.isOffline = false;
+    expect(activeExternalImageHost()).toBe(provider);
+    expect(hasPicGoBridge()).toBe(true);
+    expect(canUseImgBed()).toBe(true);
+    expect(canListImgBedChannels()).toBe(true);
+    window.edgeeverDesktop.isOffline = true;
+  }
+  expect(calls).toBe(0);
 });
 
 test("configured but disabled PicGo never sends an image", async () => {

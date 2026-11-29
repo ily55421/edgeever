@@ -133,6 +133,29 @@ describe("browser device identity", () => {
 });
 
 describe("desktop AI routing", () => {
+  test("offline edition rejects direct provider requests before opening IPC or any network transport", async () => {
+    const previousOffline = window.edgeeverDesktop.isOffline;
+    const requests = [];
+    const open = spyOn(window.edgeeverDesktop, "openAiProviderStream");
+    const fetchBefore = globalThis.fetch;
+    globalThis.fetch = async url => { requests.push(String(url)); throw new Error("Unexpected network request"); };
+    window.edgeeverDesktop.isOffline = true;
+    try {
+      for (const url of ["https://provider.example.com/v1/models", "http://127.0.0.1:11434/v1/models"]) {
+        await expect(directProviderFetch(url)).rejects.toMatchObject({
+          status: 403, code: "offline_feature_unavailable",
+        });
+      }
+      expect(open).not.toHaveBeenCalled();
+      expect(aiStreamListeners.size).toBe(0);
+      expect(requests).toEqual([]);
+    } finally {
+      open.mockRestore();
+      window.edgeeverDesktop.isOffline = previousOffline;
+      globalThis.fetch = fetchBefore;
+    }
+  });
+
   test("an already cancelled generation does not prepare or contact the provider", async () => {
     const paths = [];
     globalThis.fetch = async url => { paths.push(String(url)); throw new Error("Unexpected request"); };
@@ -694,6 +717,93 @@ describe("desktop instance setup", () => {
   test("infographic authentication errors never invoke instance generation",async()=>{const paths=[];globalThis.fetch=async url=>{paths.push(String(url));return Response.json({error:{code:"unauthorized",message:"Sign in"}},{status:401});};await expect(api.streamInfographicAgent({prompt:"Make a list",currentContent:"",candidates:["list-grid-simple"],history:[]},{onEvent(){}})).rejects.toMatchObject({status:401});expect(paths.filter(path=>path.includes("/ai/"))).toHaveLength(1);expect(paths[0]).toContain("/api/v1/ai/infographic-agent/prepare");});
 });
 
+
+test("offline edition blocks account credential, MFA, user and device-management requests before transport", async () => {
+  const previousOffline = window.edgeeverDesktop.isOffline;
+  const previousFetch = globalThis.fetch;
+  let requests = 0;
+  window.edgeeverDesktop.isOffline = true;
+  globalThis.fetch = async () => { requests++; throw new Error("Account security transport must not run"); };
+  try {
+    const operations = [
+      () => api.changePassword({ currentPassword: "old", newPassword: "new-password", confirmPassword: "new-password" }),
+      () => api.getTotpStatus(),
+      () => api.startTotpSetup({ password: "old" }),
+      () => api.verifyTotpSetup({ setupId: "setup", code: "123456" }),
+      () => api.confirmTotpSetup({ batchId: "batch" }),
+      () => api.regenerateRecoveryCodes({ password: "old" }),
+      () => api.confirmRecoveryCodes({ batchId: "batch" }),
+      () => api.disableTotp({ password: "old", code: "123456" }),
+      () => api.createUser({ username: "other", password: "new-password" }),
+      () => api.updateUser("owner", { password: "new-password" }),
+      () => api.updateUser("owner", { displayName: "Changed owner" }),
+      () => api.listLoginDeviceSessions(),
+      () => api.revokeOtherLoginDeviceSessions(),
+    ];
+    for (const operation of operations) {
+      await expect(operation()).rejects.toMatchObject({ status: 403, code: "offline_feature_unavailable" });
+    }
+    expect(requests).toBe(0);
+    window.edgeeverDesktop.isOffline = false;
+    globalThis.fetch = async () => { requests++; return Response.json({ ok: true }); };
+    // Earlier rejection tests intentionally retire the shared module's session.
+    const { api: ordinaryApi } = await import("./api.ts?offline-security-standard-regression");
+    await expect(ordinaryApi.changePassword({ currentPassword: "old", newPassword: "new-password", confirmPassword: "new-password" })).resolves.toEqual({ ok: true });
+    expect(requests).toBe(1);
+  } finally {
+    window.edgeeverDesktop.isOffline = previousOffline;
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test("local desktop ignores stale instance settings and preserves its session on forbidden changes", async () => {
+  const bridge = window.edgeeverDesktop;
+  const previousBridgeUrl = bridge.apiBaseUrl;
+  const previousOffline = bridge.isOffline;
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const previousStorage = new Map(storage);
+  const previousToken = secureSessionToken;
+  const previousCallCount = calls.length;
+  const requests = [];
+  const session = {
+    authRequired: true, authenticated: true, demoMode: false, sessionToken: "local-session-token",
+    user: { id: "local-user", username: "local", displayName: null, role: "owner" },
+  };
+  bridge.isOffline = true;
+  bridge.apiBaseUrl = "http://127.0.0.1:45678/";
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { onLine: false } });
+  storage.set(DESKTOP_API_BASE_URL_STORAGE_KEY, "https://retired.example.com");
+  globalThis.fetch = async url => {
+    requests.push(String(url));
+    expect(String(url)).toBe("http://127.0.0.1:45678/api/v1/auth/session");
+    return Response.json(session);
+  };
+  try {
+    clearCachedDesktopSession();
+    expect(getConfiguredDesktopApiBaseUrl()).toBe("http://127.0.0.1:45678");
+    await cacheDesktopSession(await api.getSession());
+    const writesBefore = calls.length;
+    await expect(saveDesktopApiBaseUrl("https://another.example.com")).rejects.toThrow("local desktop instance");
+    await expect(api.logout()).rejects.toThrow("local desktop mode");
+    expect(calls.length).toBe(writesBefore);
+    expect(getCachedDesktopSession()).toMatchObject({ authenticated: true, user: session.user });
+    expect(secureSessionToken).toBe("local-session-token");
+    expect(storage.get(DESKTOP_API_BASE_URL_STORAGE_KEY)).toBe("https://retired.example.com");
+    expect(requests).toEqual(["http://127.0.0.1:45678/api/v1/auth/session"]);
+    bridge.isOffline = false;
+    expect(getConfiguredDesktopApiBaseUrl()).toBe("https://retired.example.com");
+  } finally {
+    clearCachedDesktopSession();
+    storage.clear();
+    for (const [key, value] of previousStorage) storage.set(key, value);
+    secureSessionToken = previousToken;
+    calls.length = previousCallCount;
+    bridge.apiBaseUrl = previousBridgeUrl;
+    bridge.isOffline = previousOffline;
+    if (previousNavigator) Object.defineProperty(globalThis, "navigator", previousNavigator);
+    else delete globalThis.navigator;
+  }
+});
 
 describe("desktop workspace during a server outage", () => {
   const session = {

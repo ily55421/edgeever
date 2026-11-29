@@ -11,6 +11,7 @@ import {
   POSTER_RENDER_SESSION_PROTOCOL_PREFIX,
 } from "@edgeever/shared/poster-render-events";
 import { createClientUuid } from "./client-id";
+import { isDesktopOfflineMode } from "./network-status";
 
 export { ApiRequestError };
 export type {
@@ -109,6 +110,9 @@ export const clearCachedDesktopSession = () => {
 export const getConfiguredDesktopApiBaseUrl = () => {
   if (typeof window === "undefined" || !window.edgeeverDesktop?.isAvailable) return "";
 
+  // Ignore persisted online-instance settings in the local-only desktop shell.
+  if (isDesktopOfflineMode()) return window.edgeeverDesktop.apiBaseUrl.trim().replace(/\/$/, "");
+
   try {
     const savedUrl = (window.localStorage.getItem(DESKTOP_API_BASE_URL_STORAGE_KEY) ?? "").trim();
     if (savedUrl) return savedUrl.replace(/\/$/, "");
@@ -126,6 +130,7 @@ export class DesktopInstanceUrlError extends Error {
 }
 
 export const saveDesktopApiBaseUrl = async (value: string) => {
+  if (isDesktopOfflineMode()) throw new Error("The local desktop instance cannot be changed.");
   const normalized = normalizeInstanceUrl(value);
   let parsed: URL;
   try {
@@ -244,6 +249,15 @@ const notifyUnauthorized = async (isDesktop: boolean, rejectedDesktopSessionToke
 };
 
 const beforeRequest = ({ path }: EdgeEverClientRequestContext) => {
+  // The launcher owns the local credentials. Password resets, MFA and session
+  // revocation can otherwise make its next automatic sign-in impossible.
+  if (isDesktopOfflineMode() && (
+    path === "/api/v1/auth/change-password"
+    || /^\/api\/v1\/auth\/(?:totp|sessions)(?:\/|$)/.test(path)
+    || /^\/api\/v1\/users(?:\/|$)/.test(path)
+  )) {
+    throw new ApiRequestError("Account security changes are unavailable in the offline edition to preserve automatic sign-in.", 403, "offline_feature_unavailable");
+  }
   const isDesktop = Boolean(typeof window !== "undefined" && window.edgeeverDesktop?.isAvailable);
   if (isDesktop && desktopSessionRejected && !isDesktopPublicRequest(path)) {
     throw new ApiRequestError("Authentication required", 401, "unauthorized");
@@ -267,6 +281,9 @@ const toUint8Array = (bytes: ArrayBuffer | Uint8Array | undefined) => {
 
 const desktopProviderFetch: typeof fetch = async (input, init) => {
   init?.signal?.throwIfAborted();
+  if (isDesktopOfflineMode()) {
+    throw new ApiRequestError("AI provider requests are unavailable in the offline edition.", 403, "offline_feature_unavailable");
+  }
   const bridge = window.edgeeverDesktop;
   if (!bridge?.openAiProviderStream || !bridge.onAiProviderStreamChunk) {
     throw new TypeError("Desktop AI transport is unavailable.");
@@ -423,6 +440,9 @@ export const api = {
   },
 
   logout: async () => {
+    // Do not report success: callers clear workspace/session state on success,
+    // and the local-only shell has no interactive sign-in to recover it.
+    if (isDesktopOfflineMode()) throw new Error("Sign-out is unavailable in local desktop mode.");
     const bridge = typeof window !== "undefined" ? window.edgeeverDesktop : undefined;
     if (!bridge?.isAvailable) return client.logout();
     try {

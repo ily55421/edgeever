@@ -12,10 +12,16 @@ mock.module("react", () => ({
     effects.push(() => { state.cleanup = run(); });
   },
 }));
+const offlineDesktop = process.argv.includes("--offline-desktop");
+let connectivityProbes = 0;
+globalThis.fetch = async () => { connectivityProbes++; throw new Error("Unexpected connectivity probe"); };
 const timers = new Map();
 let timerId = 0;
 globalThis.window = Object.assign(new EventTarget(), {
-  location: { hostname: "localhost", origin: "http://localhost", href: "http://localhost/" },
+  location: offlineDesktop
+    ? { hostname: "desktop.edgeever", origin: "edgeever://desktop", href: "edgeever://desktop/" }
+    : { hostname: "localhost", origin: "http://localhost", href: "http://localhost/" },
+  edgeeverDesktop: offlineDesktop ? { isAvailable: true, isOffline: true } : undefined,
   localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
   setInterval(fn) { timers.set(++timerId, fn); return timerId; },
   clearInterval(id) { timers.delete(id); },
@@ -23,7 +29,7 @@ globalThis.window = Object.assign(new EventTarget(), {
   clearTimeout(id) { timers.delete(id); },
 });
 globalThis.document = Object.assign(new EventTarget(), { visibilityState: "visible" });
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { onLine: true } });
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: { onLine: !offlineDesktop } });
 const { useWorkspaceSyncLifecycle } = await import("./useWorkspaceSyncLifecycle.ts");
 let refreshes = [], pushes = 0;
 const render = async (failedSyncCount, key = "instance-a|user-a") => {
@@ -37,7 +43,7 @@ const render = async (failedSyncCount, key = "instance-a|user-a") => {
   effects.splice(0).forEach(run => run());
   await new Promise(resolve => setImmediate(resolve));
 };
-const setOnline = () => {};
+const setOnline = online => { assert.equal(online, true, "local service stays reachable without network adapters"); };
 await render(0);
 assert.deepEqual(refreshes, ["manual"]);
 for (let i = 0; i < 100; i++) await render(i % 2);
@@ -53,5 +59,12 @@ assert.deepEqual(refreshes, ["manual", "background", "manual"], "new account/ins
 window.dispatchEvent(new Event("edgeever:sync-queue-changed"));
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(pushes, 1, "queue writes still trigger upload");
+if (offlineDesktop) {
+  const before = refreshes.length;
+  window.dispatchEvent(new Event("offline"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(refreshes.length, before + 1, "adapter loss must not stop local service refresh");
+}
+assert.equal(connectivityProbes, 0, "local origins and trusted local-only mode need no connectivity probe");
 slots.forEach(slot => slot?.cleanup?.());
 console.log("workspace lifecycle request budget passed");

@@ -15,6 +15,7 @@ import { updateMemoSummaryInLists } from "@/lib/memo-list-cache";
 import { EdgeEverPluginHost } from "@/lib/plugins/plugin-host";
 import { createRepository } from "@/lib/repository";
 import { cacheMemoDetail, memoDetailQueryKey, memoToSummary } from "@/lib/workspace-memo-cache";
+import { getDesktopQueryNetworkMode } from "@/lib/network-status";
 import { useNoteProse } from "@/hooks/useNoteProse";
 
 const noop = () => undefined;
@@ -58,7 +59,7 @@ export const NoteWindowApp = ({ memoId }: { memoId: string }) => {
     onWorkspaceChanged: async () => undefined,
   }), [localDataScope, repository]);
   const memoQuery = useQuery({
-    networkMode: "offlineFirst",
+    networkMode: getDesktopQueryNetworkMode(),
     queryKey: memoDetailQueryKey(memoId, "notebook"),
     queryFn: () => repository.getMemo(memoId),
     enabled: Boolean(sessionQuery.data),
@@ -67,7 +68,7 @@ export const NoteWindowApp = ({ memoId }: { memoId: string }) => {
   const notebooksQuery = useQuery({
     queryKey: ["notebooks"],
     queryFn: () => repository.listNotebooks(),
-    networkMode: "offlineFirst",
+    networkMode: getDesktopQueryNetworkMode(),
     enabled: Boolean(sessionQuery.data),
   });
   const { noteProse } = useNoteProse();

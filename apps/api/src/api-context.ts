@@ -12,6 +12,8 @@ export type Bindings = {
   enqueuePosterRender?: (input: PosterRenderRequest) => ReturnType<typeof requestPosterRender>;
   connectPosterRenderEvents?: (request: Request, workspace: string) => Response | Promise<Response>;
   EDGE_EVER_AUTH_USERNAME?: string;
+  /** Launcher-managed local instance; account security and administration are unavailable. */
+  EDGE_EVER_OFFLINE?: string;
   EDGE_EVER_RUNTIME?: string;
   EDGE_EVER_CONTAINER_IMAGE?: string;
   EDGE_EVER_DEPLOYMENT_TRIGGER?: string;

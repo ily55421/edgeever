@@ -618,6 +618,7 @@ const runWithDesktopSidecar = async (options, run) => {
     }
   };
   globalThis.window = {
+    location: { hostname: "desktop.edgeever", origin: "edgeever://desktop" },
     dispatchEvent: (event) => { state.events.push(event.type); return true; },
     edgeeverDesktop: {
       isAvailable: true,
@@ -1160,10 +1161,14 @@ describe("desktop staged resource upload", () => {
   const stagedUrl = "edgeever-staged://stage-1";
   const uploadedUrl = "/api/v1/resources/res-1/blob";
 
-  test("uploads a saved staged image, rewrites the queued draft and removes the staged copy", async () => {
+  for (const offlineMode of [false, true]) {
+  test(`uploads and acknowledges a saved staged image (local-only mode: ${offlineMode})`, async () => {
     const uploads = [];
     const updates = [];
+    let pulls = 0;
     await runWithDesktopSidecar({
+      online: !offlineMode,
+      bridge: { isOffline: offlineMode },
       staged: [stagedImage, { id: "stage-unsaved", memoId: "memo-1", name: "draft.png", type: "image/png", size: 3 }],
       queue: [{ id: 1, version: 1, kind: "memo.update", entityId: "memo-1", payload: { memoId: "memo-1", expectedRevision: 2, expectedContentHash: "cloud-2", title: "", tags: [], contentMarkdown: `![shot](${stagedUrl})`, contentJson: { type: "doc", content: [{ type: "image", attrs: { src: stagedUrl } }] } } }],
       localMemos: { "memo-1": { id: "memo-1", contentMarkdown: `![shot](${uploadedUrl})`, contentJson: { type: "doc", content: [] } } },
@@ -1174,7 +1179,7 @@ describe("desktop staged resource upload", () => {
         },
         createMemoEditSession: async () => ({ editSession: { id: "session", baseRevision: 2, baseContentHash: "cloud-2" } }),
         updateMemo: async (memoId, input) => { updates.push(input); return { memo: { id: memoId, contentJson: input.contentJson, contentMarkdown: input.contentMarkdown } }; },
-        ...quietPull,
+        syncChanges: async () => { pulls++; return { changes: [], cursor: 5, hasMore: false }; },
       },
     }, async (state) => {
       const result = await syncDesktopData();
@@ -1185,8 +1190,10 @@ describe("desktop staged resource upload", () => {
       expect(updates[0].contentMarkdown).toBe(`![shot](${uploadedUrl})`);
       expect(updates[0].contentJson.content[0].attrs.src).toBe(uploadedUrl);
       expect(state.removedStaged).toEqual(["stage-1"]);
+      expect(pulls).toBe(1);
     });
   });
+  }
 
   test("keeps the staged copy and counts a failure when the upload fails", async () => {
     await runWithDesktopSidecar({

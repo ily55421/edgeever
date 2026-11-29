@@ -44,6 +44,7 @@ import {
 import { NotebookTreeItem } from "./NotebookTreeItem";
 import { api, getConfiguredDesktopApiBaseUrl } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { getDesktopQueryNetworkMode } from "@/lib/network-status";
 import { useShowDescendantNotesPreference } from "@/lib/descendant-notes-preference";
 import { BETA_BADGE_CLASSNAME } from "@/lib/workspace-ui";
 import type { Notebook, AuthUser, NoteCreateKind } from "@edgeever/shared";
@@ -645,7 +646,7 @@ export const NotebookPane = ({
   const notebooksQuery = useQuery({
     queryKey: ["notebooks"],
     queryFn: () => repository.listNotebooks(),
-    networkMode: "offlineFirst",
+    networkMode: getDesktopQueryNetworkMode(),
   });
 
   const notebooks = notebooksQuery.data?.notebooks ?? [];

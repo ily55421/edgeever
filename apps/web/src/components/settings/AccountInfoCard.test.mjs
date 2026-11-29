@@ -44,6 +44,36 @@ test("web and desktop show the current instance with switching instructions", as
   }
 });
 
+test("local desktop labels offline mode and hides logout and instance-switching instructions", async () => {
+  const i18n = createInstance();
+  await i18n.init({ lng: "en-US", resources: { "en-US": { translation: enUS } } });
+  const previousWindow = globalThis.window;
+  try {
+    globalThis.window = {
+      location: { origin: "edgeever://desktop" },
+      edgeeverDesktop: { isAvailable: true, isOffline: true, apiBaseUrl: "http://127.0.0.1:45678" },
+      localStorage: { getItem: () => "https://stale.example.com" },
+    };
+    const html = renderToStaticMarkup(createElement(I18nextProvider, { i18n },
+      createElement(AccountInfoCard, {
+        user: { id: "local-user", username: "local", displayName: null, role: "owner" },
+        isLoggingOut: false, onLogout() { throw new Error("No local sign-out"); },
+      }),
+    ));
+    const document = parseHTML(html).document;
+    expect(document.querySelector("button")).toBeNull();
+    expect(html).toContain(enUS.notebookPane.sync.offline);
+    expect(html).toContain("http://127.0.0.1:45678");
+    expect(html).not.toContain("https://stale.example.com");
+    expect(html).not.toContain(enUS.session.signOutDescription);
+    expect(document.querySelector('[role="status"]').textContent).toContain("two-factor authentication");
+    expect(document.querySelector('[role="status"]').textContent).toContain("unavailable to preserve automatic sign-in");
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
 test("account sign-out stays available while the remote device list loads or fails", async () => {
   const i18n = createInstance();
   await i18n.init({ lng: "en-US", resources: { "en-US": { translation: enUS } } });
