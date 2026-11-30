@@ -2508,7 +2508,9 @@ export const ja = {
     },
     memoSort: {
       updatedDesc: "最近の更新",
+      updatedAsc: "更新が古い順",
       createdDesc: "作成日時",
+      createdAsc: "作成が古い順",
       titleAsc: "タイトル A-Z",
       titleDesc: "タイトル Z-A",
     },

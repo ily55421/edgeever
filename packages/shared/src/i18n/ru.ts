@@ -2519,7 +2519,9 @@ export const ru = {
     },
     memoSort: {
       updatedDesc: "Недавно обновлённые",
+      updatedAsc: "Давно обновлённые",
       createdDesc: "По дате создания",
+      createdAsc: "Сначала старые",
       titleAsc: "По названию А–Я",
       titleDesc: "Название Я–А",
     },

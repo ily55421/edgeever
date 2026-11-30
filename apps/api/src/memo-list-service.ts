@@ -38,7 +38,7 @@ export type MemoSummaryRow = {
   revision: number;
 };
 
-type MemoListSortMode = "updated-desc" | "created-desc" | "title-asc" | "title-desc";
+type MemoListSortMode = "updated-desc" | "updated-asc" | "created-desc" | "created-asc" | "title-asc" | "title-desc";
 type MemoListFilterMode = "all" | "tagged" | "untagged" | "pinned";
 
 type MemoListCursor = {
@@ -113,7 +113,13 @@ const normalizeMemoTitle = (value: string | null | undefined) => {
 };
 
 const normalizeMemoListSort = (value: string | undefined): MemoListSortMode =>
-  value === "created-desc" || value === "title-asc" || value === "title-desc" ? value : "updated-desc";
+  value === "updated-asc" ||
+  value === "created-desc" ||
+  value === "created-asc" ||
+  value === "title-asc" ||
+  value === "title-desc"
+    ? value
+    : "updated-desc";
 
 const isTitleSort = (sort: MemoListSortMode): sort is "title-asc" | "title-desc" =>
   sort === "title-asc" || sort === "title-desc";
@@ -131,7 +137,7 @@ const encodeMemoListCursor = (
   if (includeTrash) cursor.deletedAt = memo.deleted_at;
   else cursor.pinned = memo.is_pinned;
 
-  if (sort === "created-desc") cursor.createdAt = memo.created_at;
+  if (sort === "created-desc" || sort === "created-asc") cursor.createdAt = memo.created_at;
   else if (isTitleSort(sort)) {
     cursor.titleSortKey = memo.title_sort_key ?? normalizeMemoTitle(memo.title).toLocaleLowerCase();
     cursor.updatedAt = memo.updated_at;
@@ -304,6 +310,8 @@ export const listMemos = async (
   const getOrderBy = (alias: string, storedTitleKey = true) => {
     if (includeTrash) return `${alias}.deleted_at DESC, ${alias}.id DESC`;
     if (sort === "created-desc") return `${alias}.is_pinned DESC, ${alias}.created_at DESC, ${alias}.id DESC`;
+    if (sort === "created-asc") return `${alias}.is_pinned DESC, ${alias}.created_at ASC, ${alias}.id ASC`;
+    if (sort === "updated-asc") return `${alias}.is_pinned DESC, ${alias}.updated_at ASC, ${alias}.id ASC`;
     if (isTitleSort(sort)) {
       const direction = sort === "title-desc" ? "DESC" : "ASC";
       const key = storedTitleKey ? `${alias}.title_sort_key` : titleSortExpression(alias);
@@ -330,6 +338,12 @@ export const listMemos = async (
   if (cursor) {
     if (includeTrash) {
       ranges.push({ sql: "(m.deleted_at, m.id) < (?, ?)", bindings: [cursor.deletedAt ?? "", cursor.id] });
+    } else if (sort === "created-asc") {
+      ranges.push({ sql: "(m.is_pinned < ? OR (m.is_pinned = ? AND (m.created_at > ? OR (m.created_at = ? AND m.id > ?))))",
+        bindings: [cursor.pinned ?? 0, cursor.pinned ?? 0, cursor.createdAt ?? "", cursor.createdAt ?? "", cursor.id] });
+    } else if (sort === "updated-asc") {
+      ranges.push({ sql: "(m.is_pinned < ? OR (m.is_pinned = ? AND (m.updated_at > ? OR (m.updated_at = ? AND m.id > ?))))",
+        bindings: [cursor.pinned ?? 0, cursor.pinned ?? 0, cursor.updatedAt ?? "", cursor.updatedAt ?? "", cursor.id] });
     } else if (isTitleSort(sort)) {
       if (typeof cursor.titleSortKey === "string") {
         cursorPositionCte = "cursor_position AS MATERIALIZED (SELECT ? AS title_sort_key)";
@@ -394,7 +408,7 @@ export const listMemos = async (
     )`);
     bindings.push(...ranges.flatMap(range => range.bindings), limit + 1);
   } else {
-    const index = includeTrash ? "trash" : sort === "created-desc" ? "created"
+    const index = includeTrash ? "trash" : sort === "created-desc" || sort === "created-asc" ? "created"
       : sort === "title-asc" ? "title_asc" : sort === "title-desc" ? "title_desc" : "updated";
     for (const [indexInPage, range] of ranges.entries()) {
       const priorCounts = ranges.slice(0, indexInPage)
