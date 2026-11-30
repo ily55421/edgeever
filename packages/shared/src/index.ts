@@ -88,3 +88,4 @@ export * from "./publish-image";
 
 export * from "./table-sync";
 export * from "./client-id";
+export * from "./template-title";
