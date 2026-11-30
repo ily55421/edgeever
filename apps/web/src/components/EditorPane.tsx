@@ -3259,6 +3259,7 @@ const RichEditorPane = ({
   }, [getMobilePlainTextValue, persistCurrentDraft, tagsText, title]);
 
   const saveMutation = useMutation({
+    networkMode: "always",
     mutationFn: async () => {
       const currentMemo = memoRef.current;
       const source = headingShortcutSurfaceRef.current.markdown ? getMarkdownSource() : undefined;
