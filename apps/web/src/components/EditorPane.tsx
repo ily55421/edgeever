@@ -242,7 +242,7 @@ import {
 import { createFileBatchQueue, processFileUploadBatch } from "@/lib/file-batch";
 import { resourceToMarkdown } from "@/lib/markdown-resource-paste";
 import { pasteBlockMarkdown } from "@/lib/markdown-text-paste";
-import { pasteOfflineImages } from "@/lib/offline-image-paste";
+import { localizeOfflineImages, pasteOfflineImages, type PasteImageOptions } from "@/lib/offline-image-paste";
 import { MEMO_ID_REMAPPED_EVENT, MEMO_SYNC_ACKNOWLEDGED_EVENT } from "@/lib/sync-events";
 import { useStandaloneMobileEditor } from "@/hooks/useStandaloneMobileEditor";
 import { statusSettleMotion } from "@/lib/motion";
@@ -521,6 +521,8 @@ const RichEditorPane = ({
   const [editorContentVersion, setEditorContentVersion] = useState(0);
   const { chooseFailure: chooseImgBedFailure, failureDialog: imgBedFailureDialog } = useBrowserImgBedFailure(`${localDataScope}:${memo?.id ?? ""}`);
   const [imageUploadState, setImageUploadState] = useState<"idle" | "compressing" | "uploading" | "error">("idle");
+  const [imageLocalizationNotice, setImageLocalizationNotice] = useState<"uploading" | "done" | "empty" | "error" | null>(null);
+  useEffect(() => { setImageLocalizationNotice(null); }, [memo?.id]);
   const [imagePreview, setImagePreview] = useState<ImagePreviewRequestDetail | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [aiAssistantOpen, setAiAssistantOpenState] = useState(readAiSidebarOpen);
@@ -1067,10 +1069,10 @@ const RichEditorPane = ({
     }
   }, [focusMobileInputTarget, isMobileViewport, memo?.id, mobileDefaultEditMemoId, onMobileDefaultEditConsumed, readOnly]);
 
-  const uploadEditorResource = useCallback(async (targetMemoId: string, uploadFile: File, isImage: boolean) => {
+  const uploadEditorResource = useCallback(async (targetMemoId: string, uploadFile: File, isImage: boolean, localOnly = false) => {
     const mimeType = resolveResourceUploadMimeType(uploadFile.name, uploadFile.type);
     if (mimeType !== uploadFile.type) uploadFile = new File([uploadFile], uploadFile.name, { type: mimeType, lastModified: uploadFile.lastModified });
-    const imageHost = isImage ? activeExternalImageHost() : null;
+    const imageHost = isImage && !localOnly ? activeExternalImageHost() : null;
     if (imageHost) {
       const instanceKey = editorInstanceMemoIdentityRef.current.instanceKey;
       const failure = imageHost === "imgbed" ? "settings.picgo.imgbed" : "settings.picgo";
@@ -1118,7 +1120,40 @@ const RichEditorPane = ({
     }
   }, [repository, t, chooseImgBedFailure]);
 
+  const createOfflineImageOptions = useCallback((): PasteImageOptions | undefined => {
+    const desktop = window.edgeeverDesktop;
+    const currentMemo = memoRef.current;
+    if (!desktop?.isOffline || !desktop.downloadPasteImages || !currentMemo || currentMemo.isDeleted) return;
+    const requestedMemoId = currentMemo.id;
+    const requestedInstanceKey = editorInstanceMemoIdentityRef.current.instanceKey;
+    const requestedMarkdownMode = headingShortcutSurfaceRef.current.markdown;
+    const resolveTarget = () => resolveEditorInsertionMemoId(
+      editorInstanceMemoIdentityRef.current, requestedInstanceKey, requestedMemoId, memoRef.current?.id,
+    );
+    return {
+      download: (urls) => desktop.downloadPasteImages!(urls),
+      upload: (file) => {
+        const targetMemoId = resolveTarget();
+        if (!targetMemoId) throw new Error("The active note changed during image import");
+        return uploadEditorResource(targetMemoId, file, true, true);
+      },
+      isCurrent: () => Boolean(resolveTarget()) && !memoRef.current?.isDeleted
+        && headingShortcutSurfaceRef.current.markdown === requestedMarkdownMode,
+      begin: async () => (await import("@/lib/desktop-sync")).pauseDesktopSyncForImport(),
+      persist: async () => { await persistResourceInsertionDraftRef.current(); },
+      onState: (state) => {
+        setImageUploadState(state);
+        setImageLocalizationNotice(previous => state === "idle" ? (previous === "uploading" ? null : previous) : state);
+      },
+      onImported: () => {
+        setImageLocalizationNotice("done");
+        void queryClient.invalidateQueries({ queryKey: ["resources"] });
+      },
+    };
+  }, [queryClient, uploadEditorResource]);
+
   const insertResourceFiles = useCallback((files: File[], dropPosition?: number) => {
+    setImageLocalizationNotice(null);
     const currentMemo = memoRef.current;
     const currentEditor = editorRef.current;
 
@@ -1487,33 +1522,13 @@ const RichEditorPane = ({
       transformPastedHTML: (html) => wrapDetailsContentHtml(html),
       handlePaste: (view, event, slice) => {
         const files = getResourceFilesFromDataTransfer(event.clipboardData);
-        const desktop = window.edgeeverDesktop;
         const currentEditor = editorRef.current;
-        const currentMemo = memoRef.current;
-        if (desktop?.isOffline && desktop.downloadPasteImages && currentEditor && currentMemo && !currentMemo.isDeleted) {
-          const requestedMemoId = currentMemo.id;
-          const requestedInstanceKey = editorInstanceMemoIdentityRef.current.instanceKey;
-          const resolveTarget = () => resolveEditorInsertionMemoId(
-            editorInstanceMemoIdentityRef.current, requestedInstanceKey, requestedMemoId, memoRef.current?.id,
-          );
-          if (pasteOfflineImages(currentEditor, event, slice, {
-            download: (urls) => desktop.downloadPasteImages!(urls),
-            upload: (file) => {
-              const targetMemoId = resolveTarget();
-              if (!targetMemoId) throw new Error("The active note changed during image import");
-              return uploadEditorResource(targetMemoId, file, true);
-            },
-            isCurrent: () => Boolean(resolveTarget()),
-            begin: async () => (await import("@/lib/desktop-sync")).pauseDesktopSyncForImport(),
-            persist: async () => { await persistResourceInsertionDraftRef.current(); },
-            onState: setImageUploadState,
-            onImported: () => { void queryClient.invalidateQueries({ queryKey: ["resources"] }); },
-          })) return true;
-        }
-
-        if (files.length === 0) {
-          return pasteBlockMarkdown(view, event.clipboardData);
-        }
+        const options = createOfflineImageOptions();
+        if (files.length === 0 && pasteBlockMarkdown(view, event.clipboardData, parsedSlice =>
+          Boolean(options && currentEditor && pasteOfflineImages(currentEditor, event, parsedSlice, options, true)),
+        )) return true;
+        if (options && currentEditor && pasteOfflineImages(currentEditor, event, slice, options)) return true;
+        if (files.length === 0) return false;
 
         event.preventDefault();
         insertResourceFiles(files);
@@ -1549,6 +1564,24 @@ const RichEditorPane = ({
     onUnsafeRichTableEdit: setRichTableEditBlocked,
   });
   const useMarkdownSourceEditor = !useMobilePlainTextEditor && isMarkdownMode;
+  useEffect(() => {
+    setImageUploadState("idle");
+    setImageLocalizationNotice(null);
+  }, [effectiveReadOnly, isMarkdownMode, memo?.isDeleted]);
+  const handleLocalizeImages = () => {
+    if (effectiveReadOnly || imageUploadState === "uploading" || imageUploadState === "compressing") return;
+    const handled = useMarkdownSourceEditor
+      ? markdownSourceEditorRef.current?.localizeImages()
+      : (() => {
+        const options = createOfflineImageOptions();
+        const currentEditor = editorRef.current;
+        return Boolean(options && currentEditor && localizeOfflineImages(currentEditor, options));
+      })();
+    if (!handled) {
+      setImageUploadState("idle");
+      setImageLocalizationNotice("empty");
+    }
+  };
   headingShortcutSurfaceRef.current = {
     markdown: useMarkdownSourceEditor,
     plainText: useMobilePlainTextEditor,
@@ -1588,6 +1621,7 @@ const RichEditorPane = ({
   };
 
   const uploadMarkdownPasteFiles = useCallback(async (files: File[]) => {
+    setImageLocalizationNotice(null);
     const targetMemoId = memoRef.current?.id;
     if (!targetMemoId || effectiveReadOnly) return "";
     setImageUploadState("uploading");
@@ -2203,12 +2237,13 @@ const RichEditorPane = ({
     (nextTitle = memoFieldsRef.current.title, nextTagsText = memoFieldsRef.current.tagsText, nextMobilePlainText = getMobilePlainTextValue()) => {
       const currentMemo = memoRef.current;
       const currentEditor = editorRef.current;
+      const surface = headingShortcutSurfaceRef.current;
 
       if (
         !currentMemo ||
         currentMemo.isDeleted ||
         !getWritableEditorMemoFields(memoFieldsRef.current, currentMemo.id, hydratedMemoIdRef.current, hydratingRef.current) ||
-        (!useMobilePlainTextEditor && !isEditorReady(currentEditor))
+        (!surface.plainText && !isEditorReady(currentEditor))
       ) {
         return Promise.resolve();
       }
@@ -2217,19 +2252,19 @@ const RichEditorPane = ({
         memoId: currentMemo.id,
         title: nextTitle,
         tagsText: nextTagsText,
-        contentJson: useMobilePlainTextEditor
+        contentJson: surface.plainText
           ? markdownToDoc(nextMobilePlainText)
-          : useMarkdownSourceEditor
+          : surface.markdown
             ? resolveMarkdownModeContent(
                 markdownModeSnapshotRef.current,
                 currentMemo.id,
-                markdownSource,
+                getMarkdownSource(),
               )
             : normalizeImageGalleries(currentEditor?.getJSON() as TiptapDoc),
         updatedAt: new Date().toISOString(),
       });
     },
-    [getMobilePlainTextValue, markdownSource, useMarkdownSourceEditor, useMobilePlainTextEditor]
+    [getMarkdownSource, getMobilePlainTextValue]
   );
   persistResourceInsertionDraftRef.current = () => persistCurrentDraft();
 
@@ -2510,15 +2545,17 @@ const RichEditorPane = ({
   }, [memo?.id, syncMarkdownAiMenu, useMarkdownSourceEditor]);
 
   const getCurrentContentJson = useCallback((): TiptapDoc | null => {
-    if (useMobilePlainTextEditor) {
+    // A save callback can resume after the source or editor mode has changed.
+    const surface = headingShortcutSurfaceRef.current;
+    if (surface.plainText) {
       return markdownToDoc(getMobilePlainTextValue());
     }
 
-    if (useMarkdownSourceEditor) {
+    if (surface.markdown) {
       return resolveMarkdownModeContent(
         markdownModeSnapshotRef.current,
         memoRef.current?.id,
-        markdownSource,
+        getMarkdownSource(),
       );
     }
 
@@ -2528,14 +2565,14 @@ const RichEditorPane = ({
     }
 
     return normalizeImageGalleries(currentEditor.getJSON() as TiptapDoc);
-  }, [getMobilePlainTextValue, markdownSource, useMarkdownSourceEditor, useMobilePlainTextEditor]);
+  }, [getMarkdownSource, getMobilePlainTextValue]);
 
   const characterCount = useMemo(() => {
     const contentJson = getCurrentContentJson()
       ?? (memo ? resolveMemoContentDoc(memo.contentJson, memo.contentMarkdown) : null);
 
     return countMemoCharacters(contentJson);
-  }, [dirtyVersion, editorContentVersion, getCurrentContentJson, memo]);
+  }, [dirtyVersion, editorContentVersion, getCurrentContentJson, markdownSource, memo, useMarkdownSourceEditor, useMobilePlainTextEditor]);
 
   const currentSnapshot = useCallback(() => {
     const contentJson = getCurrentContentJson();
@@ -2543,13 +2580,14 @@ const RichEditorPane = ({
       return null;
     }
 
+    const fields = memoFieldsRef.current;
     return JSON.stringify({
-      memoId: fieldsMemoId,
-      title,
-      tagsText,
+      memoId: fields.memoId,
+      title: fields.title,
+      tagsText: fields.tagsText,
       contentJson,
     });
-  }, [fieldsMemoId, getCurrentContentJson, tagsText, title]);
+  }, [getCurrentContentJson]);
 
   useEffect(() => {
     const handleLocalDatabaseInterrupted = () => {
@@ -3153,10 +3191,11 @@ const RichEditorPane = ({
   const saveMutation = useMutation({
     mutationFn: async () => {
       const currentMemo = memoRef.current;
-      if (useMarkdownSourceEditor && analyzeMarkdownModeContent(
+      const source = headingShortcutSurfaceRef.current.markdown ? getMarkdownSource() : undefined;
+      if (source !== undefined && analyzeMarkdownModeContent(
         markdownModeSnapshotRef.current,
         currentMemo?.id,
-        markdownSource,
+        source,
       ).hasUnsafeRichTableEdit) {
         setRichTableEditBlocked(true);
         throw new Error("Rich table cell cannot be safely converted from Markdown");
@@ -3164,7 +3203,7 @@ const RichEditorPane = ({
       const contentJson = getCurrentContentJson();
       const editSession = editSessionRef.current;
       const writableFields = getWritableEditorMemoFields(
-        memoFields,
+        memoFieldsRef.current,
         currentMemo?.id ?? null,
         hydratedMemoIdRef.current,
         hydratingRef.current,
@@ -3191,7 +3230,7 @@ const RichEditorPane = ({
         editSessionId: editSession.id,
         title: writableFields.title,
         contentJson,
-        contentMarkdown: useMarkdownSourceEditor ? markdownSource : undefined,
+        contentMarkdown: source,
         tags: parseTagsText(writableFields.tagsText),
       };
       persistEmergencyDraft({
@@ -3991,8 +4030,9 @@ const RichEditorPane = ({
     t,
   });
 
-  const imageUploadLabel =
-    imageUploadState === "error"
+  const imageUploadLabel = imageLocalizationNotice
+    ? t(`editor.imageLocalization.${imageLocalizationNotice}`)
+    : imageUploadState === "error"
       ? t("editor.uploadState.failed")
       : imageUploadState === "compressing"
         ? t("editor.uploadState.compressing")
@@ -4349,21 +4389,28 @@ const RichEditorPane = ({
               <span className="hidden shrink-0 whitespace-nowrap text-xs tabular-nums text-slate-400 sm:inline">
                 {t("editor.characterCount", { count: characterCount })}
               </span>
-            {imageUploadState !== "idle" && (
+            {(imageUploadState !== "idle" || imageLocalizationNotice) && (
+              <IconTooltip label={imageUploadLabel ?? ""}>
               <span
+                role="status"
+                aria-live="polite"
+                tabIndex={0}
                 className={cn(
-                  "hidden rounded-md px-2 py-1 text-xs font-medium md:inline-flex",
+                  "hidden max-w-56 truncate rounded-md px-2 py-1 text-xs font-medium md:inline-block",
                   imageUploadState === "error"
                     ? "bg-rose-50 text-rose-700"
                     : "bg-slate-100 text-slate-700"
                 )}
               >
-                {imageUploadState === "error"
-                  ? t("editor.uploadState.fileFailed")
-                  : imageUploadState === "compressing"
-                    ? t("editor.uploadState.imageCompressing")
-                    : t("editor.uploadState.fileUploading")}
+                {imageLocalizationNotice
+                  ? imageUploadLabel
+                  : imageUploadState === "error"
+                    ? t("editor.uploadState.fileFailed")
+                    : imageUploadState === "compressing"
+                      ? t("editor.uploadState.imageCompressing")
+                      : t("editor.uploadState.fileUploading")}
               </span>
+              </IconTooltip>
             )}
             <IconTooltip label={saveStatusReason ? `${saveStatusLabel}. ${saveStatusReason}` : saveStatusLabel}>
             <m.span
@@ -4617,6 +4664,16 @@ const RichEditorPane = ({
                   <ReplaceAll className="h-4 w-4 text-slate-500" />
                   {t("editor.replaceCurrentMemo")}
                 </DropdownMenuItem>
+                {window.edgeeverDesktop?.isOffline && (
+                  <DropdownMenuItem
+                    className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
+                    disabled={effectiveReadOnly || memo.isDeleted || imageUploadState === "uploading" || imageUploadState === "compressing"}
+                    onSelect={handleLocalizeImages}
+                  >
+                    <ImageIcon className="h-4 w-4 text-slate-500" />
+                    {t("editor.localizeImages")}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
                   onClick={() => {
@@ -4933,6 +4990,7 @@ const RichEditorPane = ({
                     value={markdownSource}
                     onChange={handleMarkdownSourceChange}
                     onPasteFiles={uploadMarkdownPasteFiles}
+                    getOfflineImageOptions={createOfflineImageOptions}
                     themeName={markdownTheme}
                     readOnly={effectiveReadOnly}
                     placeholder={`# ${t("editor.placeholder")}`}

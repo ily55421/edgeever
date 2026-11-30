@@ -15,12 +15,13 @@ export function createPublicLookup(resolve = lookup) { return (hostname, options
 }; }
 export const publicLookup = createPublicLookup();
 
-export async function nodePublicFetch(input, init = {}) {
+export const createNodePublicFetch = ({ resolve = lookup } = {}) => async (input, init = {}) => {
+  const pinnedLookup = createPublicLookup(resolve);
   const url = validatePublicUrl(input);
   init.signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const headers = Object.fromEntries(new Headers(init.headers));
-    const req = request(url, { method: init.method ?? "GET", headers: { ...headers, "accept-encoding": "identity" }, lookup: publicLookup, agent: false, signal: init.signal ?? undefined }, incoming => {
+    const req = request(url, { method: init.method ?? "GET", headers: { ...headers, "accept-encoding": "identity" }, lookup: pinnedLookup, agent: false, signal: init.signal ?? undefined }, incoming => {
       const encoding = incoming.headers["content-encoding"];
       const stream = encoding === "gzip" || encoding === "deflate" ? incoming.pipe(createUnzip()) : encoding === "br" ? incoming.pipe(createBrotliDecompress()) : incoming;
       if (encoding && !["identity", "gzip", "deflate", "br"].includes(encoding)) { incoming.destroy(); reject(new Error("Unsupported response encoding.")); return; }
@@ -40,4 +41,5 @@ export async function nodePublicFetch(input, init = {}) {
     });
     req.on("error", reject); req.end(init.body ?? undefined);
   });
-}
+};
+export const nodePublicFetch = createNodePublicFetch();

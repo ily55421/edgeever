@@ -50,7 +50,7 @@ import { formatGlobalShortcutForHumans, globalShortcutAccelerator, globalShortcu
 import { trayIconPath } from "./tray-icon.mjs";
 import { writeFileClipboard, writeImageClipboard, writeRichClipboard, writeTextClipboard } from "./clipboard-write.mjs";
 import { registerClipboardReadIpc } from "./clipboard-read.mjs";
-import { registerPasteImageIpc } from "./paste-images.mjs";
+import { createPasteImageDownloader, createPasteImageFetch, registerPasteImageIpc } from "./paste-images.mjs";
 import { registerAttachmentOpenIpc } from "./attachment-open.mjs";
 import { createAttachmentWritebackManager, replaceAttachmentResource, writeAttachmentFile } from "./attachment-writeback.mjs";
 import { registerAttachmentWritebackIpc } from "./attachment-writeback-ipc.mjs";
@@ -1846,7 +1846,10 @@ const startApplication = async () => {
   });
   registerPasteImageIpc(ipcMain, {
     enabled: offlineMode,
-    userAgent: session.defaultSession.getUserAgent(),
+    download: createPasteImageDownloader({
+      userAgent: session.defaultSession.getUserAgent(),
+      fetchPublic: createPasteImageFetch({ getSession: () => session.fromPartition("offline-paste-images", { cache: false }) }),
+    }),
     authorize: (event) => isAppRendererSender(event) && !event.sender.isDestroyed()
       && isAllowedAppNavigation(event.senderFrame.url, desktopRendererEntryUrl()),
   });

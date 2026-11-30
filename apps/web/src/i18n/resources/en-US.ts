@@ -2,6 +2,16 @@ import { enUS as shared } from "@edgeever/shared/i18n/en-US";
 
 export const enUS = {
   ...shared,
+  editor: {
+    ...shared.editor,
+    localizeImages: "Localize online images",
+    imageLocalization: {
+      uploading: "Saving online images locally…",
+      done: "Online images saved locally",
+      empty: "No online HTTPS images to localize",
+      error: "Image localization was incomplete. Check the save status and try again; images that failed to download keep their original links.",
+    },
+  },
   authorX: {
     title: "Follow the creator",
     tooltip: "Follow the creator on X (@tianma_if)",

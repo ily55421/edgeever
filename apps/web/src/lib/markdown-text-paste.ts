@@ -57,6 +57,7 @@ const isPlainMarkdownSource = (data: DataTransfer) => {
 export const pasteBlockMarkdown = (
   view: { state: EditorState; dispatch: (transaction: Transaction) => void },
   data: DataTransfer | null,
+  onParsedSlice?: (slice: Slice) => boolean,
 ) => {
   // Match ProseMirror's plain-text paste check: Shift+Insert (45) is a normal
   // paste, while Cmd/Ctrl+Shift+V keeps the literal text.
@@ -66,7 +67,8 @@ export const pasteBlockMarkdown = (
   const { $from } = view.state.selection;
   if ($from.parent.type.spec.code) return false;
   const text = data.getData("text/plain");
-  if (!isBlockMarkdownText(text)) return false;
+  const blockMarkdown = isBlockMarkdownText(text);
+  if (!blockMarkdown && !text.includes("![")) return false;
 
   let doc: ProseMirrorNode;
   try {
@@ -74,10 +76,16 @@ export const pasteBlockMarkdown = (
   } catch {
     return false;
   }
+  if (!blockMarkdown) {
+    let hasImage = false;
+    doc.descendants(node => { if (node.type.name === "image") hasImage = true; });
+    if (!hasImage) return false;
+  }
   // Only leading or trailing paragraphs join the surrounding text; headings,
   // lists and other blocks keep their type.
   const isParagraph = (node: ProseMirrorNode | null) => node?.type.name === "paragraph";
   const slice = new Slice(doc.content, isParagraph(doc.firstChild) ? 1 : 0, isParagraph(doc.lastChild) ? 1 : 0);
+  if (onParsedSlice?.(slice)) return true;
   // No `uiEvent: "paste"`: Tiptap paste rules would parse the already parsed
   // text again and turn escaped `\*` or `` \` `` back into marks.
   view.dispatch(view.state.tr

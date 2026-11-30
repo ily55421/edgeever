@@ -1,5 +1,6 @@
-import { nodePublicFetch } from "@edgeever/public-network/node";
+import { createNodePublicFetch, nodePublicFetch } from "@edgeever/public-network/node";
 import { validatePublicUrl } from "@edgeever/public-network/policy";
+import { createPasteImageResolve } from "./paste-image-dns.mjs";
 
 const MAX_IMAGES = 64;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -14,6 +15,30 @@ const imageMimeType = (bytes) => {
   if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "image/webp";
   if (ascii(4, 8) === "ftyp" && ["avif", "avis"].includes(ascii(8, 12))) return "image/avif";
   throw new Error("The downloaded file is not a supported image");
+};
+
+/** A configured system proxy resolves destinations itself; direct requests retain DNS pinning. */
+export const createPasteImageFetch = ({
+  getSession,
+  fetchDirect = (url, init) => createNodePublicFetch({ resolve: createPasteImageResolve({ signal: init?.signal }) })(url, init),
+}) => async (url, init) => {
+  validatePublicUrl(url);
+  const isolated = getSession();
+  init?.signal?.throwIfAborted();
+  let abort;
+  const cancelled = new Promise((_, reject) => {
+    abort = () => reject(init.signal.reason);
+    init?.signal?.addEventListener("abort", abort, { once: true });
+  });
+  let proxy;
+  try { proxy = await Promise.race([isolated.resolveProxy(url), cancelled]); }
+  finally { init?.signal?.removeEventListener("abort", abort); }
+  init?.signal?.throwIfAborted();
+  // Never let Chromium fall back to an unvalidated direct connection.
+  if (/^(?:PROXY|HTTPS|SOCKS4?|SOCKS5)\s/i.test(proxy) && !/(?:^|;)\s*DIRECT\b/i.test(proxy)) {
+    return isolated.fetch(url, { ...init, credentials: "omit", cache: "no-store", redirect: "manual" });
+  }
+  return fetchDirect(url, init);
 };
 
 /** Only explicit paste imports may reach the Internet in the local-only edition. */

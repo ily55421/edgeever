@@ -2,6 +2,16 @@ import { zhCN as shared } from "@edgeever/shared/i18n/zh-CN";
 
 export const zhCN = {
   ...shared,
+  editor: {
+    ...shared.editor,
+    localizeImages: "本地化在线图片",
+    imageLocalization: {
+      uploading: "正在将在线图片保存到本地…",
+      done: "在线图片已保存到本地",
+      empty: "没有可本地化的在线 HTTPS 图片",
+      error: "图片本地化未全部完成，请检查保存状态后重试；下载失败的图片保留原链接。",
+    },
+  },
   authorX: {
     title: "关注作者",
     tooltip: "关注作者 (@tianma_if)",

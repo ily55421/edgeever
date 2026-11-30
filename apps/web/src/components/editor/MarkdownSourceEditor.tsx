@@ -36,11 +36,14 @@ import { lightMarkdownHighlightStyles } from "@/lib/markdown-source-highlight";
 import { cn } from "@/lib/utils";
 import { editorFontLoadState } from "@/lib/editor-catalog-fonts";
 import { getResourceFilesFromDataTransfer } from "./editor-pane-helpers";
+import type { PasteImageOptions } from "@/lib/offline-image-paste";
+import { localizeOfflineMarkdownImages, offlineMarkdownImageTracking, pasteOfflineMarkdownImages } from "@/lib/offline-markdown-images";
 
 type PendingPaste = { from: number; to: number; originalText: string };
 
 export interface MarkdownSourceEditorRef {
   getScrollContainer: () => HTMLElement | null;
+  localizeImages: () => boolean;
   getSelection: () => { from: number; to: number };
   setSelection: (from: number, to: number) => void;
   replaceDocument: (value: string) => void;
@@ -57,6 +60,7 @@ export interface MarkdownSourceEditorProps {
   value: string;
   onChange: (value: string) => void;
   onPasteFiles?: (files: File[]) => Promise<string>;
+  getOfflineImageOptions?: () => PasteImageOptions | undefined;
   themeName: MarkdownThemeName;
   readOnly?: boolean;
   placeholder?: string;
@@ -131,6 +135,7 @@ export const MarkdownSourceEditor = forwardRef<MarkdownSourceEditorRef, Markdown
       value,
       onChange,
       onPasteFiles,
+      getOfflineImageOptions,
       themeName,
       readOnly = false,
       placeholder,
@@ -149,6 +154,22 @@ export const MarkdownSourceEditor = forwardRef<MarkdownSourceEditorRef, Markdown
     const memoIdRef = useRef(memoId);
     memoIdRef.current = memoId;
     const pendingPastesRef = useRef(new Set<PendingPaste>());
+    const getOfflineImageOptionsRef = useRef(getOfflineImageOptions);
+    getOfflineImageOptionsRef.current = getOfflineImageOptions;
+    const sourceIdentityRef = useRef({ memoId, token: {} });
+    if (sourceIdentityRef.current.memoId !== memoId) sourceIdentityRef.current = { memoId, token: {} };
+    const getSourceImageView = useCallback((view: EditorView) => ({
+      get state() { return view.state; },
+      dispatch: view.dispatch.bind(view),
+      isAlive: () => cmRef.current?.view === view,
+    }), []);
+    const getSourceImageOptions = useCallback((view: EditorView): PasteImageOptions | undefined => {
+      const options = getOfflineImageOptionsRef.current?.();
+      if (!options) return undefined;
+      const identity = sourceIdentityRef.current;
+      return { ...options, isCurrent: () => cmRef.current?.view === view
+        && sourceIdentityRef.current === identity && options.isCurrent() };
+    }, []);
     const onSelectionChangeRef = useRef(onSelectionChange);
     onSelectionChangeRef.current = onSelectionChange;
 
@@ -184,6 +205,12 @@ export const MarkdownSourceEditor = forwardRef<MarkdownSourceEditorRef, Markdown
     useImperativeHandle(
       ref,
       () => ({
+        localizeImages: () => {
+          const view = cmRef.current?.view;
+          if (!view) return false;
+          const options = getSourceImageOptions(view);
+          return options ? localizeOfflineMarkdownImages(getSourceImageView(view), options) : false;
+        },
         getScrollContainer: () => {
           return (
             cmRef.current?.view?.scrollDOM ??
@@ -259,7 +286,7 @@ export const MarkdownSourceEditor = forwardRef<MarkdownSourceEditorRef, Markdown
           };
         },
       }),
-      [],
+      [getSourceImageOptions, getSourceImageView],
     );
 
     const activeThemeExtension = useMemo(() => {
@@ -282,6 +309,7 @@ export const MarkdownSourceEditor = forwardRef<MarkdownSourceEditorRef, Markdown
           }
         }, { decorations: (plugin) => plugin.decorations }),
         markdown(),
+        offlineMarkdownImageTracking,
         EditorView.lineWrapping,
         baseEditorTheme,
         EditorView.updateListener.of((update) => {
@@ -297,11 +325,21 @@ export const MarkdownSourceEditor = forwardRef<MarkdownSourceEditorRef, Markdown
     }, [searchQuery, searchIndex]);
 
     const handlePasteCapture = useCallback((event: ReactClipboardEvent<HTMLDivElement>) => {
-      if (readOnly || !onPasteFiles) return;
+      if (readOnly) return;
       const files = getResourceFilesFromDataTransfer(event.clipboardData);
-      if (!files.length) return;
       const view = cmRef.current?.view;
       if (!view) return;
+      if (!files.length) {
+        const text = event.clipboardData.getData("text/plain");
+        if (!text) return;
+        const options = getSourceImageOptions(view);
+        if (options && pasteOfflineMarkdownImages(getSourceImageView(view), text, options)) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        return;
+      }
+      if (!onPasteFiles) return;
       event.preventDefault();
       event.stopPropagation();
       const selection = view.state.selection.main;
@@ -326,7 +364,7 @@ export const MarkdownSourceEditor = forwardRef<MarkdownSourceEditorRef, Markdown
       }).catch(() => {
         pendingPastesRef.current.delete(pending);
       });
-    }, [memoId, onPasteFiles, readOnly]);
+    }, [getSourceImageOptions, getSourceImageView, memoId, onPasteFiles, readOnly]);
 
     const handleKeyDown = useCallback(
       (event: React.KeyboardEvent | KeyboardEvent) => {
