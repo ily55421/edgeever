@@ -7,12 +7,19 @@ globalThis.IDBKeyRange = IDBKeyRange;
 
 const { localDb } = await import("./local-db.ts");
 const {
+  clearLocalListCache,
+  getLocalListCacheStats,
+  getOrLoadLocalListCache,
+  LOCAL_LIST_CACHE_LIMITS,
+} = await import("./local-list-cache.ts");
+const {
   createLocalDataScope,
   clearLocalScope,
   createLocalMemo,
   getLocalMemo,
   listLocalTemplates,
   listLocalTags,
+  listLocalNotebooks,
   listLocalMemos,
   putLocalTemplate,
   putLocalMemo,
@@ -64,7 +71,8 @@ afterEach(async () => {
       ]);
     },
   );
-});
+  clearLocalListCache();
+}, 300_000);
 
 describe("local mirror", () => {
   test("records a durable mapping when a new memo receives its remote id", async () => {
@@ -559,5 +567,330 @@ describe("local mirror", () => {
     } finally {
       globalThis.caches = previousCaches;
     }
+  });
+
+  test("returns isolated memo summary arrays without allowing callers to mutate cached rows", async () => {
+    const scope = createLocalDataScope("https://clone-cache.example.org", "user-1");
+    const memo = await createLocalMemo(scope, { notebookId: "nb-cache", title: "Cached summary", tags: ["safe"] });
+    const first = await listLocalMemos(scope, {});
+    first.memos[0].tags.push("caller mutation");
+    first.memos[0].title = "caller mutation";
+
+    const second = await listLocalMemos(scope, {});
+    expect(second.memos[0]?.title).toBe(memo.title);
+    expect(second.memos[0]?.tags).toEqual(["safe"]);
+  });
+
+  test("reuses one cold IndexedDB scan for all pages of ten thousand long-body notes", async () => {
+    const startedAt = Date.now();
+    const scope = createLocalDataScope("https://large-list.example.org", "user-1");
+    const body = "长正文内容".repeat(410);
+    const timestamp = "2026-01-01T00:00:00.000Z";
+    const memos = Array.from({ length: 10_000 }, (_, index) => ({
+      scope,
+      id: `memo-${String(index).padStart(5, "0")}`,
+      notebookId: "nb-large",
+      title: `Note ${index}`,
+      excerpt: "A short excerpt",
+      tags: [],
+      isPinned: false,
+      isArchived: false,
+      isDeleted: false,
+      revision: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      deletedAt: null,
+      contentJson: { type: "doc", content: [] },
+      contentMarkdown: body,
+      contentText: body,
+      contentHash: "hash",
+      sourceMemoIds: [],
+      mergeSourceCount: 0,
+      mergedIntoMemoId: null,
+    }));
+    await localDb.memos.bulkPut(memos);
+    console.info(`[local-list-cache-budget] fixture insert ${Date.now() - startedAt}ms`);
+
+    let readCount = 0;
+    let bodyCharactersRead = 0;
+    const countMemoRead = (memo) => {
+      readCount += 1;
+      bodyCharactersRead += memo.contentMarkdown.length + memo.contentText.length;
+      return memo;
+    };
+    localDb.memos.hook("reading").subscribe(countMemoRead);
+    try {
+      const coldStartedAt = Date.now();
+      const pages = [];
+      for (let pageNumber = 0; pageNumber < 100; pageNumber += 1) {
+        pages.push(await listLocalMemos(scope, {
+          sort: "updated-desc",
+          offset: pageNumber * 100,
+          limit: 100,
+          includeTotal: pageNumber === 0,
+        }));
+        if (pageNumber === 0) {
+          console.info(`[local-list-cache-budget] cold list ${Date.now() - coldStartedAt}ms; cache=${JSON.stringify(getLocalListCacheStats())}`);
+        }
+      }
+      console.info(`[local-list-cache-budget] all 100 pages ${Date.now() - coldStartedAt}ms; reads=${readCount}; bodyChars=${bodyCharactersRead}; cache=${JSON.stringify(getLocalListCacheStats())}`);
+
+      expect(pages).toHaveLength(100);
+      expect(pages[0]?.memos).toHaveLength(100);
+      expect(pages[99]?.memos).toHaveLength(100);
+      expect(pages[0]?.totalCount).toBe(10_000);
+      expect(pages[1]?.totalCount).toBeUndefined();
+      expect(readCount).toBe(10_000);
+      expect(readCount).toBeLessThan(10_000 * pages.length);
+      expect(readCount).toBeLessThanOrEqual(10_000 + pages.length);
+      expect(bodyCharactersRead).toBe(10_000 * body.length * 2);
+      expect(getLocalListCacheStats().entryCount).toBe(1);
+    } finally {
+      localDb.memos.hook("reading").unsubscribe(countMemoRead);
+      const cleanupStartedAt = Date.now();
+      await localDb.memos.clear();
+      console.info(`[local-list-cache-budget] fixture cleanup ${Date.now() - cleanupStartedAt}ms; total=${Date.now() - startedAt}ms`);
+    }
+  }, 300_000);
+
+  test("keeps cumulative reads bounded when ten thousand long titles exceed the summary cache budget", async () => {
+    const scope = createLocalDataScope("https://oversized-list.example.org", "user-1");
+    const template = await createLocalMemo(scope, { notebookId: "nb-large" });
+    await localDb.memos.delete([scope, template.id]);
+    const body = "代表性离线正文".repeat(256);
+    const title = "从其他笔记应用导入的长标题".repeat(40);
+    await localDb.memos.bulkPut(Array.from({ length: 10_000 }, (_, index) => ({
+      ...template,
+      scope,
+      id: `memo-${String(index).padStart(5, "0")}`,
+      title: `${title} ${index}`,
+      excerpt: body.slice(0, 160),
+      contentMarkdown: body,
+      contentText: body,
+    })));
+    let reads = 0;
+    let bodyCharacters = 0;
+    const countRead = (memo) => {
+      reads += 1;
+      bodyCharacters += memo.contentMarkdown.length + memo.contentText.length;
+      return memo;
+    };
+    localDb.memos.hook("reading").subscribe(countRead);
+    try {
+      const pages = [];
+      for (let offset = 0; offset < 300; offset += 100) {
+        pages.push(await listLocalMemos(scope, { offset, limit: 100 }));
+        console.info(`[oversized-local-list] pages=${pages.length}; reads=${reads}; bodyChars=${bodyCharacters}; cache=${JSON.stringify(getLocalListCacheStats())}`);
+      }
+      expect(pages.map((page) => page.totalCount)).toEqual([10_000, 10_000, 10_000]);
+      expect(new Set(pages.flatMap((page) => page.memos.map((memo) => memo.id))).size).toBe(300);
+      expect(reads).toBeLessThanOrEqual(10_000 + 300);
+      expect(bodyCharacters).toBeLessThanOrEqual((10_000 + 300) * body.length * 2);
+    } finally {
+      localDb.memos.hook("reading").unsubscribe(countRead);
+    }
+  }, 300_000);
+
+  test("invalidates memo summaries after committed writes from another Dexie connection", async () => {
+    const scope = createLocalDataScope("https://cache-mutation.example.org", "user-1");
+    const memo = await createLocalMemo(scope, { notebookId: "nb-cache", title: "Before" });
+    expect((await listLocalMemos(scope, {})).memos[0]?.title).toBe("Before");
+
+    const Dexie = (await import("dexie")).default;
+    const otherConnection = new Dexie(localDb.name);
+    otherConnection.version(6).stores({ memos: "[scope+id], scope" });
+    try {
+      await otherConnection.table("memos").put({ ...memo, scope, title: "After" });
+      expect((await listLocalMemos(scope, {})).memos[0]?.title).toBe("After");
+    } finally {
+      otherConnection.close();
+    }
+  });
+
+  test("keeps list caches isolated by scope and aggregates only notebook counts and timestamps", async () => {
+    const scope = createLocalDataScope("https://scope-cache.example.org", "user-1");
+    const otherScope = createLocalDataScope("https://scope-cache.example.org", "user-2");
+    await createLocalMemo(scope, { notebookId: "nb-scope", title: "Account one" });
+    await createLocalMemo(otherScope, { notebookId: "nb-scope", title: "Account two" });
+    await putLocalNotebook(scope, {
+      id: "nb-scope",
+      parentId: null,
+      name: "Scoped notebook",
+      slug: null,
+      icon: null,
+      color: null,
+      sortOrder: 0,
+      memoCount: 0,
+      lastMemoUpdatedAt: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+
+    const one = await listLocalMemos(scope, {});
+    const two = await listLocalMemos(otherScope, {});
+    const notebooks = await listLocalNotebooks(scope);
+
+    expect(one.memos.map((memo) => memo.title)).toEqual(["Account one"]);
+    expect(two.memos.map((memo) => memo.title)).toEqual(["Account two"]);
+    expect(notebooks.notebooks[0]).toMatchObject({ memoCount: 1, lastMemoUpdatedAt: expect.any(String) });
+    expect(getLocalListCacheStats().keys.some((key) => key.startsWith("notebook-aggregates:"))).toBe(true);
+  });
+
+  test("bypasses cached summaries during transactions and preserves valid cache on rollback", async () => {
+    const scope = createLocalDataScope("https://transaction-cache.example.org", "user-1");
+    const memo = await createLocalMemo(scope, { notebookId: "nb-cache", title: "Committed" });
+    expect((await listLocalMemos(scope, {})).memos[0]?.title).toBe("Committed");
+
+    await expect(Promise.resolve(localDb.transaction("rw", localDb.memos, async () => {
+      await localDb.memos.put({ ...memo, scope, title: "Uncommitted" });
+      expect((await listLocalMemos(scope, {})).memos[0]?.title).toBe("Uncommitted");
+      throw new Error("rollback");
+    }))).rejects.toThrow("rollback");
+
+    expect((await listLocalMemos(scope, {})).memos[0]?.title).toBe("Committed");
+    expect(getLocalListCacheStats().entryCount).toBe(1);
+  });
+
+  test("bounds the LRU by entry count and declines oversized list entries", async () => {
+    const load = (id) => getOrLoadLocalListCache(id, async () => [{ id }]);
+    await load("key-0");
+    await load("key-1");
+    await load("key-0");
+    for (let index = 2; index <= LOCAL_LIST_CACHE_LIMITS.maxEntries; index += 1) await load(`key-${index}`);
+
+    expect(getLocalListCacheStats().entryCount).toBe(LOCAL_LIST_CACHE_LIMITS.maxEntries);
+    expect(getLocalListCacheStats().keys).toContain("key-0");
+    expect(getLocalListCacheStats().keys).not.toContain("key-1");
+
+    const tooLarge = "x".repeat(Math.ceil(LOCAL_LIST_CACHE_LIMITS.maxEntryEstimatedBytes / 2));
+    await getOrLoadLocalListCache("too-large", async () => [tooLarge]);
+    expect(getLocalListCacheStats().keys).not.toContain("too-large");
+    expect(getLocalListCacheStats().oversizedLoads).toBe(1);
+  });
+
+  test("retries compact-page hydration after a committed mutation changes the query snapshot", async () => {
+    const scope = createLocalDataScope("https://compact-race.example.org", "user-1");
+    const template = await createLocalMemo(scope, { notebookId: "nb-cache", tags: ["safe"] });
+    await localDb.memos.delete([scope, template.id]);
+    const memos = Array.from({ length: 4 }, (_, index) => ({
+      ...template,
+      scope,
+      id: `memo-${index}`,
+      title: "x".repeat(1_600_000),
+      isPinned: index === 0,
+    }));
+    await localDb.memos.bulkPut(memos);
+    const params = { tag: "SAFE", notebookIds: ["nb-cache"], limit: 1 };
+    expect((await listLocalMemos(scope, params)).memos[0]?.id).toBe("memo-0");
+    expect(getLocalListCacheStats().oversizedLoads).toBe(1);
+
+    const originalBulkGet = localDb.memos.bulkGet;
+    let pageReads = 0;
+    localDb.memos.bulkGet = async function (keys) {
+      pageReads += 1;
+      const rows = await originalBulkGet.call(this, keys);
+      if (pageReads === 1) await this.put({ ...memos[3], tags: ["no longer matches"] });
+      return rows;
+    };
+    try {
+      const second = await listLocalMemos(scope, { ...params, offset: 1 });
+      expect(pageReads).toBe(1);
+      expect(second.totalCount).toBe(3);
+      expect(second.memos.map((memo) => memo.id)).toEqual(["memo-2"]);
+      expect(second.nextCursor).toBe("2");
+      second.memos[0].tags.push("caller mutation");
+      expect((await listLocalMemos(scope, { ...params, offset: 1 })).memos[0]?.tags).toEqual(["safe"]);
+    } finally {
+      localDb.memos.bulkGet = originalBulkGet;
+    }
+  });
+
+  test("compacts more than fifty thousand summaries instead of loading them again on each page", async () => {
+    const memos = Array.from({ length: 50_001 }, (_, index) => ({ id: `memo-${index}` }));
+    let scans = 0;
+    const load = () => getOrLoadLocalListCache("large-item-count", async () => {
+      scans += 1;
+      return { memos };
+    }, {
+      getItemCount: (value) => "memos" in value ? value.memos.length : 0,
+      compact: (value) => "memos" in value ? { ids: value.memos.map((memo) => memo.id) } : value,
+    });
+    expect((await load()).memos).toHaveLength(50_001);
+    for (const offset of [100, 200, 300]) {
+      expect((await load()).ids.slice(offset, offset + 100)).toEqual(memos.slice(offset, offset + 100).map((memo) => memo.id));
+    }
+    expect(scans).toBe(1);
+    expect(getLocalListCacheStats()).toMatchObject({ entryCount: 1, oversizedLoads: 1 });
+    expect(getLocalListCacheStats().estimatedBytes).toBeLessThan(2 * 1024 * 1024);
+  });
+
+  test("compacts multiple scopes before evicting query indexes under the shared byte budget", async () => {
+    const title = "x".repeat(1_500_000);
+    const loads = new Map();
+    const load = (scope) => getOrLoadLocalListCache(scope, async () => {
+      loads.set(scope, (loads.get(scope) ?? 0) + 1);
+      return { memos: [{ id: scope, title }] };
+    }, { compact: (value) => "memos" in value ? { ids: value.memos.map((memo) => memo.id) } : value });
+    for (let scope = 0; scope < 12; scope += 1) await load(`scope-${scope}`);
+    for (let scope = 0; scope < 12; scope += 1) {
+      const result = await load(`scope-${scope}`);
+      expect("ids" in result ? result.ids : result.memos.map((memo) => memo.id)).toEqual([`scope-${scope}`]);
+    }
+    expect([...loads.values()]).toEqual(Array(12).fill(1));
+    expect(getLocalListCacheStats().entryCount).toBe(12);
+    expect(getLocalListCacheStats().estimatedBytes).toBeLessThanOrEqual(LOCAL_LIST_CACHE_LIMITS.maxEstimatedBytes);
+  });
+
+  test("remembers an explicit capacity error when compact ids also exceed the byte budget", async () => {
+    const id = "x".repeat(LOCAL_LIST_CACHE_LIMITS.maxEntryEstimatedBytes / 2);
+    let scans = 0;
+    const load = () => getOrLoadLocalListCache("oversized-ids", async () => {
+      scans += 1;
+      return { memos: [{ id }] };
+    }, { compact: (value) => "memos" in value ? { ids: value.memos.map((memo) => memo.id) } : value });
+    for (let page = 0; page < 3; page += 1) {
+      await expect(load()).rejects.toMatchObject({ code: "LOCAL_LIST_CACHE_CAPACITY_EXCEEDED" });
+    }
+    expect(scans).toBe(1);
+    expect(getLocalListCacheStats().estimatedBytes).toBeLessThan(1_000);
+    clearLocalListCache();
+    await expect(load()).rejects.toMatchObject({ code: "LOCAL_LIST_CACHE_CAPACITY_EXCEEDED" });
+    expect(scans).toBe(2);
+  });
+
+  test("shares concurrent cold loads and retries stale in-flight work after invalidation", async () => {
+    clearLocalListCache();
+    let resolveShared;
+    const sharedGate = new Promise((resolve) => { resolveShared = resolve; });
+    let sharedLoads = 0;
+    const loadShared = () => getOrLoadLocalListCache("shared", () => {
+      sharedLoads += 1;
+      return sharedGate;
+    });
+    const first = loadShared();
+    const second = loadShared();
+    await Promise.resolve();
+    resolveShared(["shared-result"]);
+    expect(await Promise.all([first, second])).toEqual([["shared-result"], ["shared-result"]]);
+    expect(sharedLoads).toBe(1);
+
+    clearLocalListCache();
+    let resolveStale;
+    const staleGate = new Promise((resolve) => { resolveStale = resolve; });
+    let loads = 0;
+    const staleCall = getOrLoadLocalListCache("generation", () => {
+      loads += 1;
+      return staleGate;
+    });
+    await Promise.resolve();
+    clearLocalListCache();
+    const freshCall = getOrLoadLocalListCache("generation", async () => {
+      loads += 1;
+      return ["fresh"];
+    });
+    expect(await freshCall).toEqual(["fresh"]);
+    resolveStale(["stale"]);
+    expect(await staleCall).toEqual(["fresh"]);
+    expect(loads).toBe(2);
   });
 });

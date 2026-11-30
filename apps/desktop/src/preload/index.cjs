@@ -64,12 +64,22 @@ contextBridge.exposeInMainWorld("edgeeverDesktop", Object.freeze({
       images: snapshot.images.map(normalizeIpcBytes),
     }));
   },
-  downloadPasteImages: (urls) => {
+  downloadPasteImages: (requestIdOrUrls, urls) => {
     if (!navigator.userActivation?.isActive) return Promise.reject(new Error("Image import requires user activation"));
-    return ipcRenderer.invoke("desktop:download-paste-images", urls).then((images) => images.map((image) => (
+    const requestId = Array.isArray(requestIdOrUrls) ? undefined : requestIdOrUrls;
+    const sources = Array.isArray(requestIdOrUrls) ? requestIdOrUrls : urls;
+    const request = requestId ? { requestId, urls: sources } : sources;
+    return ipcRenderer.invoke("desktop:download-paste-images", request).then((images) => images.map((image) => (
       image.error ? image : { ...image, bytes: normalizeIpcBytes(image.bytes) }
     )));
   },
+  cancelPasteImages: (requestId) => { ipcRenderer.send("desktop:cancel-paste-images", requestId); },
+  onPasteImageProgress: (callback) => {
+    const listener = (_event, requestId, progress) => callback(requestId, progress);
+    ipcRenderer.on("desktop:paste-image-progress", listener);
+    return () => ipcRenderer.removeListener("desktop:paste-image-progress", listener);
+  },
+  inspectResources: (refs) => ipcRenderer.invoke("desktop:inspect-resources", refs),
   setSessionToken: (value) => ipcRenderer.invoke("desktop:set-session-token", value),
   clearSessionToken: () => ipcRenderer.invoke("desktop:clear-session-token"),
   testPicGoConnection: (input) => ipcRenderer.invoke("desktop:picgo-test", input),

@@ -257,6 +257,87 @@ export const createMarkdownModeSnapshot = (
   hasRichOnlyTableCells: hasRichOnlyTableCells(contentJson, markdownToDoc(markdownSource)),
 });
 
+export type MarkdownModeLossStructure = {
+  type: string;
+  originalCount: number;
+  markdownCount: number;
+  changedCount: number;
+};
+
+export type MarkdownModeLossAnalysis = {
+  markdownSource: string;
+  structures: MarkdownModeLossStructure[];
+};
+
+const collectStructureCounts = (value: unknown) => {
+  const counts = new Map<string, Map<string, number>>();
+  const visit = (node: unknown) => {
+    if (!node || typeof node !== "object") return;
+    const contentNode = node as ContentNode & { attrs?: unknown; marks?: unknown; text?: unknown };
+    if (typeof contentNode.type === "string") {
+      const signature = JSON.stringify({
+        type: contentNode.type,
+        attrs: contentNode.attrs ?? null,
+        marks: contentNode.marks ?? null,
+        ...(contentNode.type === "text" ? { text: contentNode.text ?? null } : {}),
+      });
+      const bySignature = counts.get(contentNode.type) ?? new Map<string, number>();
+      bySignature.set(signature, (bySignature.get(signature) ?? 0) + 1);
+      counts.set(contentNode.type, bySignature);
+    }
+    contentNode.content?.forEach(visit);
+  };
+  visit(value);
+  return counts;
+};
+
+/** Summarize structural differences between the saved TipTap tree and its Markdown view. */
+export const analyzeMarkdownModeLoss = (
+  snapshot: MarkdownModeSnapshot | null,
+  memoId: string | null | undefined,
+): MarkdownModeLossAnalysis | null => {
+  if (!snapshot || !memoId || snapshot.memoId !== memoId) return null;
+
+  const original = collectStructureCounts(snapshot.contentJson);
+  const projection = collectStructureCounts(markdownToDoc(snapshot.markdownSource));
+  const structures: MarkdownModeLossStructure[] = [];
+
+  for (const type of new Set([...original.keys(), ...projection.keys()])) {
+    const originalSignatures = original.get(type) ?? new Map<string, number>();
+    const markdownSignatures = projection.get(type) ?? new Map<string, number>();
+    const originalCount = [...originalSignatures.values()].reduce((sum, count) => sum + count, 0);
+    const markdownCount = [...markdownSignatures.values()].reduce((sum, count) => sum + count, 0);
+    let exactMatches = 0;
+    for (const [signature, count] of originalSignatures) {
+      exactMatches += Math.min(count, markdownSignatures.get(signature) ?? 0);
+    }
+    const changedCount = Math.max(originalCount - exactMatches, markdownCount - exactMatches);
+    if (changedCount > 0) structures.push({ type, originalCount, markdownCount, changedCount });
+  }
+
+  return { markdownSource: snapshot.markdownSource, structures };
+};
+
+export type MarkdownModeEntryIdentity = {
+  memoId: string;
+  editor: unknown;
+  document: unknown;
+  contentJson: TiptapDoc;
+};
+
+/** Prevent a delayed confirmation from applying to another memo or editor document. */
+export const isMarkdownModeEntryCurrent = (
+  pending: MarkdownModeEntryIdentity | null,
+  current: MarkdownModeEntryIdentity | null,
+) => Boolean(
+  pending
+  && current
+  && pending.memoId === current.memoId
+  && pending.editor === current.editor
+  && pending.document === current.document
+  && JSON.stringify(pending.contentJson) === JSON.stringify(current.contentJson)
+);
+
 export const isMarkdownSourceUnchanged = (
   snapshot: MarkdownModeSnapshot | null,
   memoId: string | null | undefined,

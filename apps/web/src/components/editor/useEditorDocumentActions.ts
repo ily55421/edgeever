@@ -20,6 +20,7 @@ export type WechatCopyState = "idle" | "copying" | "copied" | "error";
 
 export const useEditorDocumentActions = ({
   canShareMemo,
+  confirmResourceExport,
   documentActionRequest,
   editor,
   effectiveReadOnly,
@@ -37,6 +38,7 @@ export const useEditorDocumentActions = ({
   useMobilePlainTextEditor,
 }: {
   canShareMemo: boolean;
+  confirmResourceExport?: (document: TiptapDoc, proceed: () => void, cancel?: () => void, format?: "markdown") => boolean;
   documentActionRequest?: MemoDocumentActionRequest | null;
   editor: Editor | null;
   effectiveReadOnly: boolean;
@@ -109,11 +111,14 @@ export const useEditorDocumentActions = ({
     }
   }, [editor, markdownSource, useMarkdownSourceEditor]);
 
-  const handleExportPdf = useCallback((preopenedWindow?: Window | null) => {
+  const handleExportPdf = useCallback((preopenedWindow?: Window | null, confirmed = false): void => {
     const content = resolveExportContent();
     if (!isEditorReady(editor) || !content || !memo) {
       return;
     }
+    if (!confirmed && confirmResourceExport?.(content.document, () => handleExportPdf(preopenedWindow, true), () => {
+      if (preopenedWindow && !preopenedWindow.closed) preopenedWindow.close();
+    })) return;
 
     if (preopenedWindow === null) {
       window.alert(t("editor.pdfExport.popupBlocked"));
@@ -144,22 +149,24 @@ export const useEditorDocumentActions = ({
     if (!opened) {
       window.alert(t("editor.pdfExport.popupBlocked"));
     }
-  }, [editor, i18n.language, i18n.resolvedLanguage, memo, mermaidTheme, noteProse, notebookName, resolveExportContent, t, tagsText, title]);
+  }, [confirmResourceExport, editor, i18n.language, i18n.resolvedLanguage, memo, mermaidTheme, noteProse, notebookName, resolveExportContent, t, tagsText, title]);
 
-  const handleExportMarkdown = useCallback(() => {
+  const handleExportMarkdown = useCallback((_event?: unknown, confirmed = false): void => {
     const content = resolveExportContent();
     if (!content || !memo) {
       return;
     }
+    if (!confirmed && confirmResourceExport?.(content.document, () => handleExportMarkdown(undefined, true), undefined, "markdown")) return;
 
     downloadMarkdownFile(buildSingleNoteMarkdown(content.markdown, title, parseTagsText(tagsText)), title, t("common.untitledMemo"));
-  }, [memo, notebookName, resolveExportContent, t, tagsText, title]);
+  }, [confirmResourceExport, memo, notebookName, resolveExportContent, t, tagsText, title]);
 
-  const handleExportHtml = useCallback(async () => {
+  const handleExportHtml = useCallback(async (confirmed = false): Promise<void> => {
     const content = resolveExportContent();
     if (!isEditorReady(editor) || !content || !memo) {
       return;
     }
+    if (!confirmed && confirmResourceExport?.(content.document, () => { void handleExportHtml(true); })) return;
 
     try {
       const { images } = await downloadNoteHtmlFile({
@@ -188,7 +195,7 @@ export const useEditorDocumentActions = ({
     } catch {
       window.alert(t("editor.htmlExport.error"));
     }
-  }, [editor, i18n.language, i18n.resolvedLanguage, memo, notebookName, resolveExportContent, t, tagsText, title]);
+  }, [confirmResourceExport, editor, i18n.language, i18n.resolvedLanguage, memo, notebookName, resolveExportContent, t, tagsText, title]);
 
   const buildImageExportOptions = useCallback((format: NoteImageFormat) => {
     const content = resolveExportContent();

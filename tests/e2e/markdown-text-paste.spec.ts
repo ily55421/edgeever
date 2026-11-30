@@ -61,6 +61,7 @@ const MARKDOWN = [
 ].join("\n");
 
 test("renders Markdown pasted as plain text in the rich-text editor", async ({ page }) => {
+  test.setTimeout(60_000);
   const title = `Markdown text paste ${Date.now()}`;
   const memo = await createMemo(page, title);
 
@@ -102,6 +103,8 @@ test("renders Markdown pasted as plain text in the rich-text editor", async ({ p
     await expect(codeBlocks).toHaveCount(2);
     await expect(editor.locator("ul > li")).toHaveCount(2);
 
+    // Ordinary Web autosave defers remote sync for 30s; explicitly sync before checking the API.
+    await page.keyboard.press("ControlOrMeta+s");
     await expect.poll(async () => {
       const response = await page.request.get(`/api/v1/memos/${memo.id}`);
       const body = await response.json() as { memo: { contentMarkdown: string } };
@@ -149,6 +152,8 @@ test("keeps escaped delimiters, paste as plain text and tables without outer pip
     await expect(editor.locator("h1")).toHaveCount(1);
     await expect(editor.locator("ul > li")).toHaveCount(0);
 
+    // Move out of the preceding VS Code block before testing a normal Markdown paste.
+    await page.keyboard.press("ControlOrMeta+End");
     // The same VS Code copy without Shift is converted.
     await dispatchPaste(editor, {
       "text/plain": "# vscode converted\n- vscode item",

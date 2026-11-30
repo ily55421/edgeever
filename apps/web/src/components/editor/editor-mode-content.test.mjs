@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { docToMarkdown, markdownToDoc } from "@edgeever/shared";
 import {
   analyzeMarkdownModeContent,
+  analyzeMarkdownModeLoss,
   createMarkdownModeSnapshot,
   docToEditableMarkdown,
+  isMarkdownModeEntryCurrent,
   isMarkdownSourceUnchanged,
   resolveMarkdownModeContent,
   selectMarkdownSourceForDocument,
@@ -69,6 +71,31 @@ describe("Markdown editor mode content preservation", () => {
       changedContent,
       docToEditableMarkdown(changedContent),
     )).toBe("Alpha [ ] & Bravo updated");
+  });
+
+  test("summarizes lossy rich structures but leaves lossless Markdown projections unprompted", () => {
+    const richSnapshot = createMarkdownModeSnapshot("memo-1", tableTaskListDocument);
+    const loss = analyzeMarkdownModeLoss(richSnapshot, "memo-1");
+    const plainSnapshot = createMarkdownModeSnapshot("memo-2", markdownToDoc("Simple **bold** text."));
+
+    expect(loss?.structures.length).toBeGreaterThan(0);
+    expect(loss?.structures.every(({ originalCount, markdownCount, changedCount }) =>
+      originalCount >= 0 && markdownCount >= 0 && changedCount > 0)).toBe(true);
+    expect(analyzeMarkdownModeLoss(richSnapshot, "memo-2")).toBeNull();
+    expect(analyzeMarkdownModeLoss(plainSnapshot, "memo-2")?.structures).toEqual([]);
+  });
+
+  test("rejects a delayed Markdown confirmation after memo, editor, or document identity changes", () => {
+    const doc = markdownToDoc("A rich document");
+    const editor = {};
+    const document = {};
+    const pending = { memoId: "memo-1", editor, document, contentJson: doc };
+
+    expect(isMarkdownModeEntryCurrent(pending, pending)).toBe(true);
+    expect(isMarkdownModeEntryCurrent(pending, { ...pending, memoId: "memo-2" })).toBe(false);
+    expect(isMarkdownModeEntryCurrent(pending, { ...pending, editor: {} })).toBe(false);
+    expect(isMarkdownModeEntryCurrent(pending, { ...pending, document: {} })).toBe(false);
+    expect(isMarkdownModeEntryCurrent(pending, { ...pending, contentJson: markdownToDoc("Changed") })).toBe(false);
   });
 
   test("preserves rich-only table task lists when source was only viewed", () => {

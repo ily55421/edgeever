@@ -284,6 +284,141 @@ describe("offline image paste", () => {
       } finally { editor.destroy(); }
     });
   }
+
+  test("retries only the failed source and preserves earlier successful uploads", async () => {
+    const editor = createEditor();
+    const second = "https://cdn.example.com/second.png";
+    const slice = new Slice(Fragment.fromArray([
+      editor.schema.nodes.image.create({ src: IMAGE_URL }),
+      editor.schema.nodes.image.create({ src: second }),
+    ]), 0, 0);
+    const requested = [];
+    const uploaded = [];
+    const states = [];
+    const persisted = [];
+    let imported = 0;
+    let calls = 0;
+    let activeTask;
+    let retryTask;
+    let taskCleared = false;
+    try {
+      expect(pasteOfflineImages(editor, clipboardEvent(), slice, {
+        download: async urls => {
+          requested.push(urls);
+          calls++;
+          return calls === 1
+            ? [
+              { url: IMAGE_URL, bytes: new Uint8Array([1]), mimeType: "image/png", filename: "one.png" },
+              { url: second, error: "image_download_failed" },
+            ]
+            : [{ url: second, bytes: new Uint8Array([2]), mimeType: "image/png", filename: "two.png" }];
+        },
+        upload: async file => { uploaded.push(file.name); return { url: `edgeever-resource://resource/${file.name}` }; },
+        persist: async () => { persisted.push(imageNodes(editor).map(node => node.attrs.src)); },
+        isCurrent: () => true,
+        onState: state => states.push(state),
+        onProgress() {},
+        onTask: task => { activeTask = task; if (task) retryTask = task; else taskCleared = true; },
+        onImported() { imported++; },
+      })).toBe(true);
+      expect(await waitFor(() => retryTask?.canRetry)).toBe(true);
+      expect(imageNodes(editor).map(node => node.attrs.src)).toEqual(["edgeever-resource://resource/one.png", second]);
+      retryTask.retry();
+      expect(await waitFor(() => taskCleared)).toBe(true);
+      expect(activeTask).toBeNull();
+      expect(requested).toEqual([[IMAGE_URL, second], [second]]);
+      expect(uploaded).toEqual(["one.png", "two.png"]);
+      expect(imageNodes(editor).map(node => node.attrs.src)).toEqual([
+        "edgeever-resource://resource/one.png", "edgeever-resource://resource/two.png",
+      ]);
+      expect(persisted).toEqual([
+        ["edgeever-resource://resource/one.png", second],
+        ["edgeever-resource://resource/one.png", "edgeever-resource://resource/two.png"],
+      ]);
+      expect(imported).toBe(1);
+      expect(states.at(-1)).toBe("idle");
+    } finally { editor.destroy(); }
+  });
+
+  test("upload retry reuses downloaded bytes and persists the localized image only once", async () => {
+    const editor = createEditor();
+    let downloads = 0;
+    let uploads = 0;
+    let persists = 0;
+    let task;
+    let cleared = false;
+    try {
+      pasteOfflineImages(editor, clipboardEvent(), imageSlice(editor, IMAGE_URL), {
+        download: async () => { downloads++; return [{ url: IMAGE_URL, bytes: new Uint8Array([1]), mimeType: "image/png", filename: "one.png" }]; },
+        upload: async () => { uploads++; if (uploads === 1) throw new Error("disk full"); return { url: "edgeever-resource://resource/one" }; },
+        persist: async () => { persists++; },
+        isCurrent: () => true,
+        onState() {},
+        onTask: value => { if (value) task = value; else cleared = true; },
+        onImported() {},
+      });
+      expect(await waitFor(() => task?.canRetry)).toBe(true);
+      expect(imageNodes(editor).map(node => node.attrs.src)).toEqual([IMAGE_URL]);
+      expect(persists).toBe(0);
+      task.retry();
+      expect(await waitFor(() => cleared)).toBe(true);
+      expect(downloads).toBe(1);
+      expect(uploads).toBe(2);
+      expect(persists).toBe(1);
+      expect(imageNodes(editor).map(node => node.attrs.src)).toEqual(["edgeever-resource://resource/one"]);
+    } finally { editor.destroy(); }
+  });
+
+  test("persistence retry does not redownload or reupload committed images", async () => {
+    const editor = createEditor();
+    let downloads = 0;
+    let uploads = 0;
+    let persists = 0;
+    let task;
+    let cleared = false;
+    try {
+      pasteOfflineImages(editor, clipboardEvent(), imageSlice(editor, IMAGE_URL), {
+        download: async () => { downloads++; return [{ url: IMAGE_URL, bytes: new Uint8Array([1]), mimeType: "image/png", filename: "one.png" }]; },
+        upload: async () => { uploads++; return { url: "edgeever-resource://resource/one" }; },
+        isCurrent: () => true,
+        persist: async () => { persists++; if (persists === 1) throw new Error("disk full"); },
+        onState() {},
+        onTask: value => { if (value) task = value; else cleared = true; },
+        onImported() {},
+      });
+      expect(await waitFor(() => task?.canRetry)).toBe(true);
+      expect(documentText(editor)).toContain("edgeever-resource://resource/one");
+      task.retry();
+      expect(await waitFor(() => cleared)).toBe(true);
+      expect(downloads).toBe(1);
+      expect(uploads).toBe(1);
+      expect(persists).toBe(2);
+      expect(documentText(editor)).not.toContain(IMAGE_URL);
+    } finally { editor.destroy(); }
+  });
+
+  test("cancelling rich-text download stops the task without deleting the pasted remote image", async () => {
+    const editor = createEditor();
+    let task;
+    let cleared = false;
+    let lastProgress;
+    try {
+      pasteOfflineImages(editor, clipboardEvent(), imageSlice(editor, IMAGE_URL), {
+        download: (_urls, { signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true })),
+        upload: async () => { throw new Error("must not upload"); },
+        isCurrent: () => true,
+        onState() {},
+        onProgress: progress => { lastProgress = progress; },
+        onTask: value => { if (value) task = value; else cleared = true; },
+        onImported() {},
+      });
+      expect(task.canCancel).toBe(true);
+      task.cancel();
+      expect(await waitFor(() => cleared)).toBe(true);
+      expect(lastProgress).toMatchObject({ errorCode: "image_import_cancelled", canCancel: false, canRetry: false });
+      expect(imageNodes(editor).map(node => node.attrs.src)).toEqual([IMAGE_URL]);
+    } finally { editor.destroy(); }
+  });
 });
 
 describe("manual offline image localization eligibility", () => {

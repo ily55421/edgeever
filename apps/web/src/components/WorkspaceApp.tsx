@@ -88,6 +88,7 @@ import {
 import { useBrowserBackLayer } from "@/lib/app-hooks";
 import { createFocusFullscreen } from "@/lib/focus-fullscreen";
 import { sortDesktopTitleMemoSummaries, updateMemoSummaryInLists } from "@/lib/memo-list-cache";
+import { isLocalListCacheCapacityError } from "@/lib/local-list-cache";
 import {
   cacheMemoDetail,
   evictIdleMemoDetails,
@@ -1147,6 +1148,7 @@ export const WorkspaceApp = ({
         offset: pageParam ? Number(pageParam) : 0,
       }),
     initialPageParam: null as string | null,
+    retry: (failureCount, error) => !isLocalListCacheCapacityError(error) && failureCount < 1,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   });
 
@@ -1180,7 +1182,7 @@ export const WorkspaceApp = ({
   }, [memosQuery.data?.pages, mobileEditorReturnPreview, memoSortMode, memoView]);
   const totalMemoCount = memosQuery.data?.pages[0]?.totalCount ?? memos.length;
   const handleLoadMoreMemos = useCallback(() => {
-    if (!memosQuery.hasNextPage || memosQuery.isFetchingNextPage) {
+    if (!memosQuery.hasNextPage || memosQuery.isFetchingNextPage || isLocalListCacheCapacityError(memosQuery.error)) {
       return;
     }
 
@@ -3348,7 +3350,7 @@ export const WorkspaceApp = ({
               view={memoView}
               memos={memos}
               totalMemoCount={totalMemoCount}
-              hasMoreMemos={Boolean(memosQuery.hasNextPage)}
+              hasMoreMemos={Boolean(memosQuery.hasNextPage) && !isLocalListCacheCapacityError(memosQuery.error)}
               isLoadingMoreMemos={memosQuery.isFetchingNextPage}
               selectedMemoId={selectedMemoId}
               selectedMemoIds={selectedMemoIds}
@@ -3365,6 +3367,7 @@ export const WorkspaceApp = ({
               isLoading={memosQuery.isLoading}
               isRefreshing={memosQuery.isFetching}
               isError={memosQuery.isError}
+              errorDescription={isLocalListCacheCapacityError(memosQuery.error) ? t("memoList.localListCapacityExceeded") : undefined}
               isCreating={createMemoMutation.isPending}
               isMerging={mergeMutation.isPending}
               isExporting={isExportingSelectedMemos}

@@ -284,9 +284,19 @@ async function verify() {
     await expect(pane.locator('.ProseMirror[contenteditable="true"], .cm-content[contenteditable="true"]').first()).toBeVisible();
   };
   const mode = async source => {
-    if (await page.locator(source ? '.cm-content[contenteditable="true"]' : '.ProseMirror[contenteditable="true"]').isVisible()) return;
+    const editor = page.locator(source ? '.cm-content[contenteditable="true"]' : '.ProseMirror[contenteditable="true"]');
+    if (await editor.isVisible()) return;
     await page.getByRole("button", { name: source ? /^(Switch to Markdown source|切换到 Markdown 源码)$/ : /^(Switch to rich text|切换到富文本编辑)$/ }).click();
-    await expect(page.locator(source ? '.cm-content[contenteditable="true"]' : '.ProseMirror[contenteditable="true"]')).toBeVisible();
+    if (source) {
+      const review = page.getByRole("dialog", { name: /^(Review Markdown conversion|检查 Markdown 转换)$/ });
+      await expect.poll(async () => await editor.isVisible() || await review.isVisible()).toBe(true);
+      if (await review.isVisible()) {
+        await expect(review.getByTestId("markdown-loss-preview")).toBeVisible();
+        await review.getByRole("button", { name: /^(Continue to source|继续进入源码)$/ }).click();
+        await expect(review).toHaveCount(0);
+      }
+    }
+    await expect(editor).toBeVisible();
   };
   const createMemo = async (name, contentMarkdown = "") => {
     const { memo } = await json("/api/v1/memos", { notebookId, title: `${name} ${runId}`, contentMarkdown });
@@ -359,6 +369,28 @@ async function verify() {
     const match = url.match(/^edgeever-resource:\/\/resource\/([^/?#]+)$/) ?? url.match(/^(?:http:\/\/127\.0\.0\.1:\d+)?\/api\/v1\/resources\/([^/?#]+)\/blob$/);
     return match ? decodeURIComponent(match[1]) : null;
   };
+  const stagedId = url => {
+    try {
+      const parsed = new URL(url);
+      return parsed.protocol === "edgeever-staged:" ? decodeURIComponent(parsed.hostname || parsed.pathname.slice(1)) : null;
+    } catch { return null; }
+  };
+  const readLocalImageBytes = async url => {
+    const id = resourceId(url);
+    if (id) return Buffer.from(await page.evaluate(async resourceId => Array.from((await window.edgeeverDesktop.readResource(resourceId)).bytes), id));
+    const staged = stagedId(url);
+    if (staged) return Buffer.from(await page.evaluate(async id => Array.from((await window.edgeeverDesktop.readStagedResource(id)).bytes), staged));
+    throw new Error(`Expected a local or staged image reference, got ${url}`);
+  };
+  const checkResources = async () => {
+    await page.getByRole("button", { name: /^(More note actions|笔记更多操作)$/ }).click();
+    const item = page.getByRole("menuitem", { name: /^(Check note resources|检查笔记资源)$/ });
+    await expect(item).toBeVisible(); await expect(item).toBeEnabled(); await item.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    return dialog;
+  };
+
   const assertImages = async (memo, expected, { remember = true, visual = true } = {}) => {
     await expect.poll(async () => {
       const actual = images((await localMemo(memo.id)).contentMarkdown);
@@ -407,6 +439,59 @@ async function verify() {
   };
   const stubBytes = [png(7, 19, 11), png(50, 100, 190)];
   const expectedStub = stubUrls.map((url, index) => ({ url, alt: captions[index], bytes: stubBytes[index] }));
+  const installDownloadStub = async ({
+    urls = stubUrls,
+    bytes = stubBytes,
+    filenames = urls.map((_url, index) => `fixture-${index + 4}.png`),
+    delayMs = 250,
+    failFirstDownload = false,
+    waitForCancel = false,
+  } = {}) => application.evaluate(({ ipcMain }, fixtures) => {
+    if (globalThis.__offlineImageCancelListener) {
+      ipcMain.removeListener("desktop:cancel-paste-images", globalThis.__offlineImageCancelListener);
+      delete globalThis.__offlineImageCancelListener;
+    }
+    const state = { cancelled: new Set() };
+    if (fixtures.waitForCancel) {
+      const listener = (_event, requestId) => { if (typeof requestId === "string") state.cancelled.add(requestId); };
+      globalThis.__offlineImageCancelListener = listener;
+      ipcMain.on("desktop:cancel-paste-images", listener);
+    }
+    globalThis.__offlineImageCancelState = state;
+    if (fixtures.failFirstDownload) globalThis.__offlineImageRetryAttempts = 0;
+    globalThis.__offlineImageDownloads ??= [];
+    ipcMain.removeHandler("desktop:download-paste-images");
+    ipcMain.handle("desktop:download-paste-images", async (event, payload) => {
+      if (!event.sender.getURL().startsWith("edgeever-app://app/index.html")) throw new Error("Unexpected test sender");
+      const requested = Array.isArray(payload) ? payload : payload?.urls;
+      const requestId = Array.isArray(payload) ? undefined : payload?.requestId;
+      globalThis.__offlineImageDownloads.push({ urls: requested, requestId, at: new Date().toISOString() });
+      if (fixtures.waitForCancel && requestId) {
+        await new Promise((resolve, reject) => {
+          const interval = setInterval(() => {
+            if (!state.cancelled.has(requestId)) return;
+            clearInterval(interval); clearTimeout(timeout);
+            reject(Object.assign(new Error("Image import cancelled"), { code: "image_import_cancelled" }));
+          }, 20);
+          const timeout = setTimeout(() => { clearInterval(interval); resolve(); }, 30_000);
+        });
+      } else if (fixtures.delayMs > 0) await new Promise(done => setTimeout(done, fixtures.delayMs));
+      const firstAttempt = fixtures.failFirstDownload && (globalThis.__offlineImageRetryAttempts = (globalThis.__offlineImageRetryAttempts ?? 0) + 1) === 1;
+      return requested.map(url => {
+        const index = fixtures.urls.indexOf(url);
+        if (index < 0 || firstAttempt) return { url, error: "image_download_failed" };
+        return { url, bytes: new Uint8Array(Buffer.from(fixtures.bytes[index], "base64")), mimeType: "image/png", filename: fixtures.filenames[index] };
+      });
+    });
+  }, {
+    urls,
+    bytes: bytes.map(value => Buffer.from(value).toString("base64")),
+    filenames,
+    delayMs,
+    failFirstDownload,
+    waitForCancel,
+  });
+  const restoreStandardDownloadStub = () => installDownloadStub();
   const runId = randomUUID().slice(0, 8);
   try {
     if (options.network !== "stub") {
@@ -431,20 +516,7 @@ async function verify() {
     await record("packaged Offline app starts with isolated profile and bundled API", () => launch("en-US"), true);
     ({ notebook: { id: notebookId } } = await json("/api/v1/notebooks", { name: `Offline image acceptance ${runId}` }));
     if (options.network !== "real") {
-      await application.evaluate(({ ipcMain }, fixtures) => {
-        globalThis.__offlineImageDownloads = [];
-        ipcMain.removeHandler("desktop:download-paste-images");
-        ipcMain.handle("desktop:download-paste-images", async (event, urls) => {
-          if (!event.sender.getURL().startsWith("edgeever-app://app/index.html")) throw new Error("Unexpected test sender");
-          globalThis.__offlineImageDownloads.push({ urls, at: new Date().toISOString() });
-          await new Promise(done => setTimeout(done, 250));
-          return [...urls].reverse().map(url => {
-            const index = fixtures.urls.indexOf(url);
-            if (index < 0) return { url, error: "image_download_failed" };
-            return { url, bytes: new Uint8Array(Buffer.from(fixtures.bytes[index], "base64")), mimeType: "image/png", filename: `fixture-${index + 4}.png` };
-          });
-        });
-      }, { urls: stubUrls, bytes: stubBytes.map(bytes => bytes.toString("base64")) });
+      await installDownloadStub();
       await record("rich text pure Markdown qData two-image paste; bytes; single undo/redo; reload", async () => {
         const memo = await createMemo("Rich qData two images");
         await paste(qData(stubUrls));
@@ -482,14 +554,135 @@ async function verify() {
         await assertUndoRedo(memo, expectedStub, 2, true, stubUrls);
         await screenshot("stub-existing-source-menu");
       });
+      await record("read-only resource check reports cached images without changing the note or bytes", async () => {
+        const memo = await createMemo("Read-only resource check", qData(stubUrls)); await mode(false);
+        await moreLocalize();
+        const localized = await assertImages(memo, expectedStub, { visual: false });
+        const before = await localMemo(memo.id);
+        const beforeBytes = await Promise.all(localized.checked.map(image => readLocalImageBytes(image.url)));
+        const dialog = await checkResources();
+        await expect(dialog).toContainText(/Checked 2 local references|已检查 2 个本地引用/);
+        await expect(dialog).toContainText(/Checksum verified|校验和验证通过/);
+        await expect(dialog).toContainText(/Online images \(network required\)\s*0|在线图片（需要网络）\s*0/);
+        await expect(dialog).toContainText(/Embedded images\s*0|内嵌图片\s*0/);
+        await dialog.getByRole("button", { name: /^(Close|关闭)$/ }).first().click();
+        await expect(dialog).toHaveCount(0);
+        const after = await localMemo(memo.id);
+        assert.equal(after.contentMarkdown, before.contentMarkdown);
+        assert.deepEqual(after.contentJson, before.contentJson);
+        const afterBytes = await Promise.all(localized.checked.map(image => readLocalImageBytes(image.url)));
+        for (let index = 0; index < beforeBytes.length; index++) assert.deepEqual(afterBytes[index], beforeBytes[index]);
+        await screenshot("stub-resource-integrity-read-only");
+      });
+      await record("Markdown export warns about localized images and cancellation preserves the note", async () => {
+        const memo = await createMemo("Markdown local image export", qData(stubUrls)); await mode(false);
+        await moreLocalize();
+        await assertImages(memo, expectedStub, { visual: false });
+        const before = await localMemo(memo.id);
+        const downloads = [];
+        const onDownload = download => downloads.push(download);
+        page.on("download", onDownload);
+        try {
+          for (const source of [false, true]) {
+            await mode(source);
+            await page.getByRole("button", { name: "More note actions", exact: true }).click();
+            await page.getByRole("menuitem", { name: "Export Markdown", exact: true }).click();
+            const dialog = page.getByRole("dialog");
+            await expect(dialog).toContainText("Markdown export keeps resource links");
+            await expect(dialog).toContainText("including localized images");
+            await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+            await expect(dialog).toHaveCount(0);
+            assert.equal(downloads.length, 0, "Cancel must not download a Markdown file");
+            assert.equal((await localMemo(memo.id)).contentMarkdown, before.contentMarkdown);
+          }
+          await mode(false);
+          await screenshot("stub-markdown-local-resource-export-cancel");
+        } finally {
+          page.off("download", onDownload);
+        }
+      });
+      await record("same-name upload failure stages the failed image bytes instead of reusing another image", async () => {
+        const sameBytes = [png(201, 17, 31), png(19, 211, 83)];
+        await installDownloadStub({ filenames: ["same-name.png", "same-name.png"], bytes: sameBytes });
+        let uploadFailures = 1;
+        const uploadPredicate = url => /^\/api\/v1\/memos\/[^/]+\/resources$/.test(url.pathname);
+        const failFirstUpload = async route => {
+          if (route.request().method() === "POST" && uploadFailures > 0) {
+            uploadFailures -= 1;
+            await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "intentional acceptance upload failure" }) });
+          } else await route.continue();
+        };
+        await application.context().route(uploadPredicate, failFirstUpload);
+        let memo;
+        try {
+          memo = await createMemo("Same filename upload failure");
+          await paste(qData(stubUrls));
+          await poll(async () => {
+            const actual = images((await localMemo(memo.id)).contentMarkdown);
+            return actual.length === 2 && Boolean(stagedId(actual[0]?.url)) && Boolean(resourceId(actual[1]?.url));
+          }, "Failed same-name upload must retain its own staged image and keep the other image local");
+          const actual = images((await localMemo(memo.id)).contentMarkdown);
+          assert.equal(stagedId(actual[0].url) !== null, true);
+          assert.ok(resourceId(actual[1].url));
+          const staged = (await page.evaluate(() => window.edgeeverDesktop.listStagedResources())).filter(item => item.memoId === memo.id);
+          assert.equal(staged.length, 1, "Exactly the failed same-name image should be staged");
+          const stagedBytes = Buffer.from(await page.evaluate(async id => Array.from((await window.edgeeverDesktop.readStagedResource(id)).bytes), staged[0].id));
+          assert.deepEqual(stagedBytes, sameBytes[0], "The staged fallback must contain the failed image, not a same-name neighbor");
+          assert.deepEqual(await readLocalImageBytes(actual[1].url), sameBytes[1], "The successful same-name upload must retain its own bytes");
+          await syncNow();
+          await poll(async () => {
+            const promoted = images((await localMemo(memo.id)).contentMarkdown);
+            return promoted.length === 2 && promoted.every(image => Boolean(resourceId(image.url)));
+          }, "Sync must promote the staged image to a durable resource");
+          await assertImages(memo, sameBytes.map((bytes, index) => ({ alt: captions[index], bytes })), { visual: false });
+          await screenshot("stub-same-name-upload-failure");
+        } finally {
+          await application.context().unroute(uploadPredicate, failFirstUpload).catch(() => {});
+          await restoreStandardDownloadStub();
+        }
+      });
+      for (const source of [false, true]) await record(`${source ? "source" : "rich"} cancellation keeps the original image reference`, async () => {
+        await installDownloadStub({ urls: [stubUrls[0]], bytes: [stubBytes[0]], filenames: ["cancelled.png"], waitForCancel: true });
+        let memo;
+        try {
+          memo = await createMemo(`Cancelled ${source ? "source" : "rich"} image import`);
+          await paste(`![${captions[0]}](${stubUrls[0]})`, source);
+          const cancel = page.getByRole("button", { name: /^(Cancel image import|取消图片导入)$/ });
+          await expect(cancel).toBeVisible();
+          await cancel.click();
+          await poll(async () => {
+            const actual = images((await localMemo(memo.id)).contentMarkdown);
+            return actual.length === 1 && actual[0].url === stubUrls[0];
+          }, "Cancelled image import must leave the original URL in the note");
+          await expect(page.getByRole("button", { name: /^(Retry failed items|重试失败项)$/ })).toHaveCount(0);
+          await screenshot(`stub-${source ? "source" : "rich"}-image-import-cancelled`);
+        } finally { await restoreStandardDownloadStub(); }
+      });
+      await record("a failed image import exposes retry and retries the failed download", async () => {
+        await installDownloadStub({ urls: [stubUrls[0]], bytes: [stubBytes[0]], filenames: ["retry.png"], failFirstDownload: true });
+        let memo;
+        try {
+          memo = await createMemo("Retry failed image import");
+          await paste(`![${captions[0]}](${stubUrls[0]})`);
+          const retry = page.getByRole("button", { name: /^(Retry failed items|重试失败项)$/ });
+          await expect(retry).toBeVisible();
+          await expect.poll(async () => images((await localMemo(memo.id)).contentMarkdown)[0]?.url,
+            { message: "Failed image remains in the durable local draft before retry" }).toBe(stubUrls[0]);
+          await retry.click();
+          await assertImages(memo, [expectedStub[0]], { visual: false });
+          assert.equal(await application.evaluate(() => globalThis.__offlineImageRetryAttempts), 2, "Retry must issue one fresh download for the failed source");
+          await screenshot("stub-image-import-retry");
+        } finally { await restoreStandardDownloadStub(); }
+      });
       for (let repeat = 1; repeat <= options.repeatPartialPaste; repeat++) {
         for (const source of [false, true]) await record(`${source ? "source" : "rich"} partial download failure preserves original URL and saves successful image (${repeat}/${options.repeatPartialPaste})`, async () => {
           const memo = await createMemo(`Partial failure ${source ? "source" : "rich"} ${repeat}`);
           await paste(qData([stubUrls[0], failureUrl]), source);
           await assertImages(memo, [expectedStub[0], { alt: captions[1], url: failureUrl, failed: true }]);
-          const failureNotice = page.getByRole("status").filter({ hasText: "Image localization was incomplete." });
+          const failureNotice = page.getByRole("status").filter({ hasText: /^Saving note 1\/1 · Some images could not be downloaded$/ });
           await expect(failureNotice).toHaveCount(1);
           await expect(failureNotice).toBeVisible();
+          await expect(page.getByRole("button", { name: "Retry failed items", exact: true })).toBeVisible();
           await screenshot(`stub-partial-failure-${source ? "source" : "rich"}-${repeat}`);
         });
       }
@@ -520,7 +713,10 @@ async function verify() {
       // Deterministic bytes only for this additional translated UI case.
       await application.evaluate(({ ipcMain }, fixture) => {
         ipcMain.removeHandler("desktop:download-paste-images");
-        ipcMain.handle("desktop:download-paste-images", async (_event, urls) => urls.map(url => url === fixture.url ? { url, bytes: new Uint8Array(Buffer.from(fixture.bytes, "base64")), mimeType: "image/png", filename: "translated-fixture.png" } : { url, error: "image_download_failed" }));
+        ipcMain.handle("desktop:download-paste-images", async (_event, payload) => {
+          const urls = Array.isArray(payload) ? payload : payload.urls;
+          return urls.map(url => url === fixture.url ? { url, bytes: new Uint8Array(Buffer.from(fixture.bytes, "base64")), mimeType: "image/png", filename: "translated-fixture.png" } : { url, error: "image_download_failed" });
+        });
       }, { url: stubUrls[0], bytes: stubBytes[0].toString("base64") });
       const memo = await createMemo("中文更多菜单", `![${captions[0]}](${stubUrls[0]})`); await mode(false);
       await page.getByRole("button", { name: "笔记更多操作", exact: true }).click();

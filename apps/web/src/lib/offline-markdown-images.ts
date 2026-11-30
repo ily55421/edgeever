@@ -4,6 +4,7 @@ import { EditorView, keymap } from "@uiw/react-codemirror";
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import { findImportReferences } from "@edgeever/shared/note-import";
 import { splitMarkdownFrontMatter } from "@edgeever/shared";
+import { createPasteImageTask } from "./offline-image-paste";
 import type { PasteImageOptions } from "./offline-image-paste";
 
 type Image = {
@@ -74,6 +75,7 @@ export const findOfflineMarkdownImages = (source: string): Image[] => {
 const addImages = StateEffect.define<PendingImage[]>();
 const addPaste = StateEffect.define<PendingPaste>();
 const removeOperation = StateEffect.define<object>();
+const removePaste = StateEffect.define<object>();
 const cancelImports = StateEffect.define<null>();
 
 /** Cancel waiting work, then let the normal history key/event continue. */
@@ -124,8 +126,10 @@ export const offlineMarkdownImageTracking = StateField.define<Tracking>({
       if (effect.is(addPaste)) pastes = pastes.concat(effect.value);
       if (effect.is(removeOperation)) {
         images = images.filter(job => job.operation !== effect.value);
-        pastes = pastes.filter(job => job.operation !== effect.value);
+        pastes = pastes.filter(paste => paste.operation !== effect.value);
       }
+      if (effect.is(removePaste)) pastes = pastes.filter(paste => paste.operation !== effect.value);
+
     }
     return { images, pastes };
   },
@@ -151,69 +155,166 @@ const imageChanges = (source: string, images: Image[], replacements: Map<string,
 
 const importImages = (view: SourceView, options: PasteImageOptions, operation: object,
   pending: () => boolean, images: () => Image[],
-  commit: (replacements: Map<string, string>) => { changed: boolean; imported: boolean }) => {
+  commit: (replacements: Map<string, string>, alreadyCommitted: boolean) => { changed: boolean; imported: boolean },
+  fallbackOnFailure = false) => {
   const current = () => view.isAlive() && options.isCurrent() && !view.state.readOnly;
-  if (!current()) return;
-  // The native request stays in the initiating paste/action's activation turn.
-  let download: ReturnType<PasteImageOptions["download"]>;
-  try { download = options.download([...new Set(images().map(image => image.source))]); }
-  catch (error) { download = Promise.reject(error); }
-  options.onState("uploading");
-  void (async () => {
+  const downloads = new Map<string, Extract<Awaited<ReturnType<PasteImageOptions["download"]>>[number], { bytes: Uint8Array }>>();
+  const uploaded = new Map<string, string>();
+  let committed = false;
+  let persistPending = false;
+  let persisted = false;
+  let importedNotified = false;
+  const attempt = async (signal: AbortSignal, report: Parameters<Parameters<typeof createPasteImageTask>[1]>[1]) => {
+    if (!current() || signal.aborted) return { failed: false, errorCode: "image_import_cancelled" };
     let release: (() => void) | undefined;
     let failed = false;
+    let errorCode: string | undefined;
     let imported = false;
-    let committed = false;
-    const replacements = new Map<string, string>();
-    const commitChanges = async () => {
-      // A failed save or a throwing change listener must never paste twice.
-      committed = true;
-      const result = commit(replacements);
-      imported = result.imported;
-      if (result.changed && current()) await options.persist?.();
+    let downloadResolved = false;
+    const currentImages = () => images();
+    const canContinue = () => current() && (pending() || (committed && persistPending && !persisted));
+    const persistCommitted = async () => {
+      if (!persistPending || persisted || !current()) return;
+      report({ phase: "persisting", completed: 0, total: 1 });
+      try {
+        await options.persist?.();
+        persisted = true;
+        report({ phase: "persisting", completed: 1, total: 1 });
+      } catch (error) {
+        failed = true;
+        errorCode ??= (error as { code?: string })?.code ?? "image_persist_failed";
+      }
+    };
+    const insertOriginalPaste = async () => {
+      if (!fallbackOnFailure || committed || !pending() || !current()) return;
+      try {
+        const result = commit(new Map(uploaded), false);
+        imported = result.imported;
+        if (result.changed) { committed = true; persistPending = true; persisted = false; }
+        await persistCommitted();
+      } catch (error) {
+        failed = true;
+        errorCode ??= (error as { code?: string })?.code ?? "image_import_failed";
+      }
     };
     try {
-      const downloads = await download;
-      if (!current() || !pending()) return;
-      release = await options.begin?.();
-      if (!current() || !pending()) return;
-      const requested = new Set(images().map(job => job.source));
-      for (const image of downloads) {
-        if (!current() || !pending()) return;
-        if (!images().some(job => job.source === image.url) || replacements.has(image.url)) continue;
-        requested.delete(image.url);
-        if ("error" in image) { failed = true; continue; }
+      const sources = [...new Set(currentImages().map(image => image.source))];
+      const missing = sources.filter(source => !downloads.has(source));
+      if (missing.length) {
+        report({ phase: "downloading", completed: 0, total: missing.length });
+        let results: Awaited<ReturnType<PasteImageOptions["download"]>>;
+        try {
+          // Keep the native request in the initiating paste/action's activation turn.
+          const request = options.download(missing, { signal, onProgress: progress => report(progress) });
+          results = await request;
+          downloadResolved = true;
+        } catch (error) {
+          if (signal.aborted) {
+            await insertOriginalPaste();
+            return { failed: false, imported, errorCode: "image_import_cancelled" };
+          }
+          failed = true;
+          errorCode = (error as { code?: string })?.code ?? "image_download_failed";
+          results = [];
+        }
+        await Promise.resolve();
+        if (signal.aborted) {
+          await insertOriginalPaste();
+          return { failed: false, imported, errorCode: "image_import_cancelled" };
+        }
+        if (!current()) return { failed: false, errorCode: "image_import_cancelled" };
+        for (const image of results) {
+          if ("error" in image) { failed = true; errorCode ??= image.error; }
+          else downloads.set(image.url, image);
+        }
+        for (const source of missing) {
+          if (!downloads.has(source)) { failed = true; errorCode ??= "image_download_failed"; }
+        }
+        report({ phase: "downloading", completed: missing.length, total: missing.length, ...(failed && errorCode ? { errorCode } : {}) });
+      }
+      if (!canContinue() || signal.aborted) {
+        if (signal.aborted) await insertOriginalPaste();
+        return { failed: false, errorCode: "image_import_cancelled" };
+      }
+      const sourcesNow = [...new Set(currentImages().map(image => image.source))];
+      const uploadSources = [...downloads.keys()].filter(source => sourcesNow.includes(source) && !uploaded.has(source));
+      const needsPause = uploadSources.length > 0 || downloadResolved && sourcesNow.length > 0
+        || committed && persistPending && !persisted;
+      if (needsPause) {
+        try { release = await options.begin?.(); }
+        catch (error) {
+          failed = true;
+          errorCode ??= (error as { code?: string })?.code ?? "image_import_prepare_failed";
+          await insertOriginalPaste();
+          return { failed, imported, errorCode };
+        }
+      }
+      if (!canContinue() || signal.aborted) {
+        if (signal.aborted) await insertOriginalPaste();
+        return { failed: false, errorCode: "image_import_cancelled" };
+      }
+      report({ phase: "uploading", completed: 0, total: uploadSources.length, ...(failed && errorCode ? { errorCode } : {}) });
+      for (let index = 0; index < uploadSources.length; index++) {
+        const source = uploadSources[index];
+        if (!canContinue() || signal.aborted) {
+          if (signal.aborted) await insertOriginalPaste();
+          return { failed: false, imported, errorCode: "image_import_cancelled" };
+        }
+        const image = downloads.get(source)!;
         try {
           const bytes = new Uint8Array(image.bytes.byteLength);
           bytes.set(image.bytes);
-          const resource = await options.upload(new File([bytes.buffer], image.filename, { type: image.mimeType }));
-          if (!current() || !pending()) return;
-          replacements.set(image.url, escapeDestination(resource.url));
-        } catch { failed = true; }
+          const resource = await options.upload(new File([bytes.buffer], image.filename, { type: image.mimeType }), { signal });
+          if (signal.aborted) {
+            uploaded.set(source, escapeDestination(resource.url));
+            await insertOriginalPaste();
+            return { failed: false, imported, errorCode: "image_import_cancelled" };
+          }
+          if (!current()) return { failed: false, errorCode: "image_import_cancelled" };
+          uploaded.set(source, escapeDestination(resource.url));
+        } catch (error) {
+          if (signal.aborted) {
+            await insertOriginalPaste();
+            return { failed: false, imported, errorCode: "image_import_cancelled" };
+          }
+          failed = true;
+          errorCode ??= (error as { code?: string })?.code ?? "image_upload_failed";
+        }
+        report({ phase: "uploading", completed: index + 1, total: uploadSources.length, ...(failed && errorCode ? { errorCode } : {}) });
       }
-      if (!current() || !pending()) return;
-      if (images().some(job => requested.has(job.source))) failed = true;
-      // Dispatch updates the parent's source ref before its synchronous flush.
-      await commitChanges();
-    } catch {
+      if (!canContinue() || signal.aborted) {
+        if (signal.aborted) await insertOriginalPaste();
+        return { failed: false, imported, errorCode: "image_import_cancelled" };
+      }
+      if (fallbackOnFailure && !committed || uploaded.size) {
+        const result = commit(new Map(uploaded), committed);
+        imported ||= result.imported;
+        if (result.changed) { committed = true; persistPending = true; persisted = false; }
+      }
+      await persistCommitted();
+      if (currentImages().some(image => !uploaded.has(image.source))) {
+        failed = true;
+        errorCode ??= "image_download_failed";
+      }
+      return { failed, imported, ...(errorCode ? { errorCode } : {}) };
+    } catch (error) {
+      if (signal.aborted) {
+        await insertOriginalPaste();
+        return { failed: false, imported, errorCode: "image_import_cancelled" };
+      }
       failed = true;
-      // The clipboard contents still belong at a surviving target even when
-      // downloading or opening the import pause fails. Manual imports are a no-op.
-      if (!committed && current() && pending()) {
-        try { await commitChanges(); } catch { failed = true; }
-      }
+      errorCode ??= (error as { code?: string })?.code ?? "image_import_failed";
+      await insertOriginalPaste();
+      return { failed, imported, errorCode };
+    } finally { release?.(); }
+  };
+  createPasteImageTask(options, attempt, (result, terminal) => {
+    if (terminal && view.isAlive()) view.dispatch({ effects: removeOperation.of(operation) });
+    if (result.imported && current() && !importedNotified) {
+      importedNotified = true;
+      options.onImported();
     }
-    finally {
-      // Metadata cleanup is governed only by the captured view's lifetime, so
-      // temporary readOnly/current changes cannot prevent a later retry.
-      if (view.isAlive()) view.dispatch({ effects: removeOperation.of(operation) });
-      release?.();
-      if (current()) {
-        if (imported) options.onImported();
-        options.onState(failed ? "error" : "idle");
-      }
-    }
-  })();
+  }, current);
 };
 
 /** Localize clipboard text before one ordinary, independently undoable paste. */
@@ -235,24 +336,39 @@ export const pasteOfflineMarkdownImages = (view: SourceView, text: string, optio
   if (!originalImages.length) return false;
   view.dispatch({ effects: addPaste.of({ operation, from: selection.from, to: selection.to }) });
   const target = () => view.state.field(offlineMarkdownImageTracking).pastes.find(paste => paste.operation === operation);
+  const pendingImages = () => view.state.field(offlineMarkdownImageTracking).images.filter(image => image.operation === operation);
   const images = () => {
     const paste = target();
     return paste ? prospectiveImages(paste.from, paste.to).filter(image => originalImages.some(original =>
-      original.from === image.from && original.to === image.to && original.source === image.source && original.sourceText === image.sourceText)) : [];
+      original.from === image.from && original.to === image.to && original.source === image.source && original.sourceText === image.sourceText)) : pendingImages();
   };
-  importImages(view, options, operation, () => Boolean(target()), images, replacements => {
+  importImages(view, options, operation, () => Boolean(target()) || pendingImages().length > 0, images, (replacements, alreadyCommitted) => {
+    if (alreadyCommitted) {
+      const changes = imageChanges(view.state.doc.toString(), pendingImages(), replacements);
+      if (!changes.length) return { changed: false, imported: false };
+      view.dispatch({ changes, annotations: isolateHistory.of("full"), userEvent: "input.replace" });
+      return { changed: true, imported: true };
+    }
     const paste = target();
     if (!paste) return { changed: false, imported: false };
-    const changes = imageChanges(text, images(), replacements);
+    const pasteImages = images();
+    const changes = imageChanges(text, pasteImages, replacements);
     const localized = EditorState.create({ doc: text }).update({ changes }).state.doc.toString();
     const selection = view.state.selection.main;
     const moveCursor = selection.from === paste.from && selection.to === paste.to;
     view.dispatch({ changes: { from: paste.from, to: paste.to, insert: localized }, userEvent: "input.paste",
-      annotations: isolateHistory.of("full"),
+      effects: removePaste.of(operation), annotations: isolateHistory.of("full"),
       ...(moveCursor ? { selection: { anchor: paste.from + localized.length }, scrollIntoView: true } : {}),
     });
+    const failedSources = new Set(pasteImages.filter(image => !replacements.has(image.source)).map(image => image.source));
+    if (failedSources.size) {
+      const source = view.state.doc.toString();
+      const end = paste.from + localized.length;
+      const failedImages = findOfflineMarkdownImages(source).filter(image => image.from >= paste.from && image.to <= end && failedSources.has(image.source));
+      if (failedImages.length) view.dispatch({ effects: addImages.of(failedImages.map(image => ({ ...image, operation }))) });
+    }
     return { changed: true, imported: changes.length > 0 };
-  });
+  }, true);
   return true;
 };
 
@@ -266,7 +382,7 @@ export const localizeOfflineMarkdownImages = (view: SourceView, options: PasteIm
   const operation = {};
   view.dispatch({ effects: addImages.of(images.map(image => ({ ...image, operation }))) });
   const pending = () => view.state.field(offlineMarkdownImageTracking).images.filter(job => job.operation === operation);
-  importImages(view, options, operation, () => pending().length > 0, pending, replacements => {
+  importImages(view, options, operation, () => pending().length > 0, pending, (replacements) => {
     const changes = imageChanges(view.state.doc.toString(), pending(), replacements);
     if (!changes.length) return { changed: false, imported: false };
     view.dispatch({ changes, annotations: isolateHistory.of("full"), userEvent: "input.replace" });

@@ -16,28 +16,37 @@ import { connect } from "node:net";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 if (args.includes("--help") || args.includes("-h")) {
-  console.log("Usage: node scripts/verify-desktop-offline.mjs [packaged executable] [--preflight-only]\nDefaults to release/desktop-offline/win-unpacked/EdgeEver Offline.exe.\nCreates an isolated temporary profile and evidence directory. Successful profiles are removed; failed profiles are retained.\n--preflight-only checks packaged resources and JavaScript syntax without launching Electron.\nSimulates navigator.onLine=false and blocks renderer HTTP(S) requests to non-loopback hosts after Playwright connects; does not disable adapters or certify main-process/OS egress. Does not build the package.");
+  console.log("Usage: node scripts/verify-desktop-offline.mjs [packaged executable] [--preflight-only] [--seed-executable <old packaged executable>]\nDefaults to release/desktop-offline/win-unpacked/EdgeEver Offline.exe.\nCreates an isolated temporary profile and evidence directory. Successful profiles are removed; failed profiles are retained.\n--preflight-only checks packaged resources and JavaScript syntax without launching Electron.\n--seed-executable creates the note and attachment with an old package, then opens the same temporary profile with the target package. This tests application data upgrade, not the installer or auto-update transport.\nSimulates navigator.onLine=false and blocks renderer HTTP(S) requests to non-loopback hosts after Playwright connects; does not disable adapters or certify main-process/OS egress. Does not build the package.");
 } else {
   const preflightOnly = args.includes("--preflight-only");
-  const paths = args.filter(arg => arg !== "--preflight-only");
-  assert.ok(paths.length <= 1 && !paths[0]?.startsWith("--"), "Pass one executable path, --preflight-only, or --help");
-  await verify(resolve(paths[0] ?? join(root, "release/desktop-offline/win-unpacked/EdgeEver Offline.exe")), preflightOnly);
+  const seedIndex = args.indexOf("--seed-executable");
+  const seedPath = seedIndex === -1 ? undefined : args[seedIndex + 1];
+  assert.ok(seedIndex === -1 || (seedPath && !seedPath.startsWith("--") && !preflightOnly), "--seed-executable requires an old executable and a full verification run");
+  const paths = args.filter((arg, index) => arg !== "--preflight-only" && index !== seedIndex && (seedIndex === -1 || index !== seedIndex + 1));
+  assert.ok(paths.length <= 1 && !paths[0]?.startsWith("--"), "Pass one target executable path, --preflight-only, or --seed-executable <old executable>");
+  await verify(resolve(paths[0] ?? join(root, "release/desktop-offline/win-unpacked/EdgeEver Offline.exe")), preflightOnly, seedPath ? resolve(seedPath) : undefined);
 }
 
-async function verify(executablePath, preflightOnly = false) {
+async function verify(executablePath, preflightOnly = false, seedExecutablePath) {
   assert.equal(process.platform, "win32", "This verifier targets the packaged Windows Offline edition");
   assert.ok((await stat(executablePath)).isFile(), `Packaged executable missing: ${executablePath}`);
+  if (seedExecutablePath) {
+    assert.notEqual(seedExecutablePath.toLowerCase(), executablePath.toLowerCase(), "The seed package must differ from the target package");
+    assert.ok((await stat(seedExecutablePath)).isFile(), `Old packaged executable missing: ${seedExecutablePath}`);
+  }
   // Importing Playwright and syntax/help checks never launch Electron.
   const { _electron: electron, expect } = await import("@playwright/test");
   const directory = await mkdtemp(join(tmpdir(), "edgeever-desktop-offline-"));
   const profile = join(directory, "profile");
   await mkdir(profile);
   const results = [];
-  const observations = { executablePath, platform: process.platform, profile, launches: [], shutdowns: [], rendererEgressBlocks: [] };
+  const observations = { executablePath, seedExecutablePath, platform: process.platform, profile, launches: [], shutdowns: [], rendererEgressBlocks: [] };
   const limitations = [
     "Renderer navigator.onLine=false and external HTTP(S) blocking start after Playwright connects; the earliest native startup is not simulated as offline.",
     "Only renderer-context HTTP(S) requests to non-loopback hosts are blocked after automation connects. No adapter changes or host-wide egress capture; Electron main-process, Node, WebSocket, service-worker, and child-process network isolation is not certified.",
-    "This is same-package restart acceptance, not an old-to-new upgrade or installer test.",
+    seedExecutablePath
+      ? "This verifies old-to-new packaged application data migration, not the installer or auto-update transport."
+      : "This is same-package restart acceptance, not an old-to-new upgrade or installer test.",
   ];
   let application, page, child, baseUrl, token, serverPort;
   let descendants = [];
@@ -67,7 +76,7 @@ async function verify(executablePath, preflightOnly = false) {
     const migrations = await readdir(join(resourcesPath, "migrations"));
     const sqlMigrations = migrations.filter(name => name.endsWith(".sql"));
     assert.ok(sqlMigrations.length > 0, "Packaged SQL migrations are missing");
-    return { resourcesPath, files: requiredPackagedFiles, sqlMigrationCount: sqlMigrations.length };
+    return { resourcesPath, files: requiredPackagedFiles, sqlMigrationCount: sqlMigrations.length, expectedMigration: sqlMigrations.sort().at(-1).match(/^(\d+)/)?.[1] };
   };
   const inspectPackagedJavaScript = async resourcesPath => {
     const { default: asar } = await import("@electron/asar");
@@ -155,13 +164,13 @@ async function verify(executablePath, preflightOnly = false) {
     await expect(page.locator('input[autocomplete="current-password"]')).toHaveCount(0);
     assert.equal(await page.evaluate(() => navigator.onLine), false);
   };
-  const launch = async () => {
+  const launch = async (launchExecutable = executablePath) => {
     assert.equal(application, undefined, "Previous application must exit before relaunch");
     descendants = [];
     closePromise = undefined;
     const env = { ...process.env, EDGE_EVER_DISABLE_AUTO_UPDATE: "1" };
     for (const key of ["ELECTRON_RUN_AS_NODE", "EDGE_EVER_SIDECAR_PATH", "EDGE_EVER_API_URL", "EDGE_EVER_DESKTOP_WEB_URL", "EDGE_EVER_DESKTOP_UPDATE_TEST", "EDGE_EVER_DESKTOP_UPDATE_TEST_USER_DATA"]) delete env[key];
-    application = await electron.launch({ executablePath, args: [`--user-data-dir=${profile}`], env, timeout: 90_000 });
+    application = await electron.launch({ executablePath: launchExecutable, args: [`--user-data-dir=${profile}`], env, timeout: 90_000 });
     child = application.process();
     child.stdout?.on("data", () => {});
     child.stderr?.on("data", () => {});
@@ -209,6 +218,13 @@ async function verify(executablePath, preflightOnly = false) {
     assert.ok(bridge.token, "Main process must supply an automatic local session");
     baseUrl = url.origin; token = bridge.token; serverPort = Number(url.port);
     const session = await (await api("/api/v1/auth/session")).json();
+    const health = await (await api("/api/health")).json();
+    assert.equal(health.ok, true);
+    const expectedMigration = seedExecutablePath
+      && resolve(launchExecutable).toLowerCase() === resolve(seedExecutablePath).toLowerCase()
+      ? observations.seedPackageResources.expectedMigration
+      : observations.packageResources.expectedMigration;
+    assert.equal(health.migration, expectedMigration, "The bundled local server must apply every packaged migration before serving requests");
     assert.equal(session.authenticated, true);
     assert.ok(session.user?.id);
     const cached = await page.evaluate(() => JSON.parse(localStorage.getItem("edgeever.desktop.session") ?? "null"));
@@ -218,7 +234,7 @@ async function verify(executablePath, preflightOnly = false) {
     assert.equal(config.port, serverPort);
     await captureTree();
     assert.ok(descendants.some(entry => entry.Name.toLowerCase() === "edgeever-server.exe"), "Bundled local server must be in the app process tree");
-    observations.launches.push({ ...runtime, baseUrl, accountId: session.user.id, configHash: hash(JSON.stringify(config)), processes: descendants });
+    observations.launches.push({ ...runtime, executablePath: launchExecutable, archiveSha256: hash(await readFile(join(runtime.resourcesPath, "app.asar"))), migration: health.migration, baseUrl, accountId: session.user.id, configHash: hash(JSON.stringify(config)), processes: descendants });
   };
   const quit = async () => {
     if (!application) return;
@@ -273,7 +289,14 @@ async function verify(executablePath, preflightOnly = false) {
       observations.packageResources = await inspectPackagedResources(resourcesPath);
     });
     if (preflightOnly) return;
-    await record("packaged native startup authenticates automatically with navigator.onLine=false", launch);
+    if (seedExecutablePath) {
+      await record("old packaged JavaScript modules are complete before seeding the isolated profile", async () => {
+        const resourcesPath = join(dirname(seedExecutablePath), "resources");
+        observations.seedPackageSyntax = await inspectPackagedJavaScript(resourcesPath);
+        observations.seedPackageResources = await inspectPackagedResources(resourcesPath);
+      });
+    }
+    await record("packaged native startup authenticates automatically with navigator.onLine=false", () => launch(seedExecutablePath ?? executablePath));
     await record("renderer external HTTPS fetch is rejected with network guards active", async () => {
       const outcome = await page.evaluate(async () => {
         try {
@@ -329,9 +352,13 @@ async function verify(executablePath, preflightOnly = false) {
       await page.screenshot({ path: join(directory, "before-restart.png") });
     });
     await record("first app.quit() exits the entire observed process tree and closes the local API port", quit);
-    await record("same profile restarts on the same port with the same local account and configuration", async () => {
+    await record(seedExecutablePath ? "new package opens the old isolated profile on the same port with the same local account and configuration" : "same profile restarts on the same port with the same local account and configuration", async () => {
       await launch();
       const restarted = observations.launches[1];
+      if (seedExecutablePath) {
+        assert.notEqual(restarted.archiveSha256, original.archiveSha256, "Cross-package acceptance must exercise different application code");
+        assert.ok(restarted.migration >= original.migration, "Applied migration version must not go backwards");
+      }
       assert.equal(restarted.baseUrl, original.baseUrl);
       assert.equal(restarted.accountId, original.accountId);
       assert.equal(restarted.configHash, original.configHash);

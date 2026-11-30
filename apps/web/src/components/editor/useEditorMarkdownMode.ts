@@ -10,9 +10,13 @@ import type { Editor } from "@tiptap/react";
 import type { TiptapDoc } from "@edgeever/shared";
 import {
   analyzeMarkdownModeContent,
+  analyzeMarkdownModeLoss,
   createMarkdownModeSnapshot,
+  isMarkdownModeEntryCurrent,
   selectMarkdownSourceForDocument,
   shouldKeepLiveMarkdownSource,
+  type MarkdownModeEntryIdentity,
+  type MarkdownModeLossAnalysis,
   type MarkdownModeSnapshot,
 } from "./editor-mode-content";
 import { getEditorScrollProgress, restoreEditorScrollProgress } from "./editor-mode-scroll";
@@ -36,6 +40,13 @@ export const useEditorMarkdownMode = ({
   onUnsafeRichTableEdit: (unsafe: boolean) => void;
 }) => {
   const [isMarkdownMode, setIsMarkdownMode] = useState(false);
+  const [markdownModeLossConfirmation, setMarkdownModeLossConfirmation] = useState<MarkdownModeLossAnalysis | null>(null);
+  const markdownEntryConfirmationRef = useRef<{
+    identity: MarkdownModeEntryIdentity;
+    markdownSource: string;
+    selection: { from: number; to: number };
+    scrollProgress: number;
+  } | null>(null);
   const [markdownSource, setMarkdownSourceState] = useState("");
   const markdownSourceRef = useRef(markdownSource);
   markdownSourceRef.current = markdownSource;
@@ -140,6 +151,38 @@ export const useEditorMarkdownMode = ({
     }, 0);
   }, [editor, getMemoId, hydratingRef, onUnsafeRichTableEdit, restoreScrollAfterModeChange]);
 
+  const enterMarkdownMode = useCallback(({
+    identity,
+    markdownSource: markdown,
+    selection,
+    scrollProgress,
+  }: {
+    identity: MarkdownModeEntryIdentity;
+    markdownSource: string;
+    selection: { from: number; to: number };
+    scrollProgress: number;
+  }) => {
+    if (!isEditorReady(editor) || getMemoIdRef.current() !== identity.memoId) return;
+
+    const sourceFrom = richPositionToMarkdownOffset(editor.state.doc, markdown, selection.from);
+    const sourceTo = selection.to === selection.from
+      ? sourceFrom
+      : richPositionToMarkdownOffset(editor.state.doc, markdown, selection.to);
+    pendingSourceSelectionRef.current = sourceFrom !== null && sourceTo !== null
+      ? { memoId: identity.memoId, from: sourceFrom, to: sourceTo }
+      : null;
+    markdownModeSnapshotRef.current = createMarkdownModeSnapshot(
+      identity.memoId,
+      identity.contentJson,
+      markdown,
+    );
+    setMarkdownSourceState(markdown);
+    markdownSourceRef.current = markdown;
+    onUnsafeRichTableEdit(false);
+    setIsMarkdownMode(true);
+    if (!pendingSourceSelectionRef.current) restoreScrollAfterModeChange("markdown", scrollProgress);
+  }, [editor, onUnsafeRichTableEdit, restoreScrollAfterModeChange]);
+
   const handleMarkdownModeChange = useCallback(() => {
     if (effectiveReadOnly || !isEditorReady(editor)) {
       return;
@@ -166,39 +209,75 @@ export const useEditorMarkdownMode = ({
       contentJson,
       serialized.markdownSource,
     );
-    const { from, to } = editor.state.selection;
-    const sourceFrom = richPositionToMarkdownOffset(editor.state.doc, markdown, from);
-    const sourceTo = to === from
-      ? sourceFrom
-      : richPositionToMarkdownOffset(editor.state.doc, markdown, to);
-    pendingSourceSelectionRef.current = sourceFrom !== null && sourceTo !== null
-      ? { memoId: currentMemoId, from: sourceFrom, to: sourceTo }
-      : null;
-    markdownModeSnapshotRef.current = createMarkdownModeSnapshot(
-      currentMemoId,
+    const identity: MarkdownModeEntryIdentity = {
+      memoId: currentMemoId,
+      editor,
+      document: editor.state.doc,
       contentJson,
-      markdown,
+    };
+    const loss = analyzeMarkdownModeLoss(
+      createMarkdownModeSnapshot(currentMemoId, contentJson, markdown),
+      currentMemoId,
     );
-    setMarkdownSourceState(markdown);
-    markdownSourceRef.current = markdown;
-    onUnsafeRichTableEdit(false);
-    setIsMarkdownMode(true);
-    if (!pendingSourceSelectionRef.current) restoreScrollAfterModeChange("markdown", scrollProgress);
+    if (loss?.structures.length) {
+      markdownEntryConfirmationRef.current = {
+        identity,
+        markdownSource: markdown,
+        selection: { from: editor.state.selection.from, to: editor.state.selection.to },
+        scrollProgress,
+      };
+      setMarkdownModeLossConfirmation(loss);
+      return;
+    }
+
+    enterMarkdownMode({
+      identity,
+      markdownSource: markdown,
+      selection: { from: editor.state.selection.from, to: editor.state.selection.to },
+      scrollProgress,
+    });
   }, [
     applyMarkdownSourceToRichText,
     editor,
     editorScrollContainerRef,
     effectiveReadOnly,
+    enterMarkdownMode,
     getMemoId,
     isMarkdownMode,
-    onUnsafeRichTableEdit,
-    restoreScrollAfterModeChange,
   ]);
+
+  const cancelMarkdownModeChange = useCallback(() => {
+    markdownEntryConfirmationRef.current = null;
+    setMarkdownModeLossConfirmation(null);
+  }, []);
+
+  const confirmMarkdownModeChange = useCallback(() => {
+    const pending = markdownEntryConfirmationRef.current;
+    cancelMarkdownModeChange();
+    if (effectiveReadOnly || !isEditorReady(editor) || !pending) return;
+
+    const currentIdentity: MarkdownModeEntryIdentity = {
+      memoId: getMemoIdRef.current() ?? "",
+      editor,
+      document: editor.state.doc,
+      contentJson: editor.getJSON() as TiptapDoc,
+    };
+    if (!isMarkdownModeEntryCurrent(pending.identity, currentIdentity)) return;
+
+    enterMarkdownMode({
+      identity: pending.identity,
+      markdownSource: pending.markdownSource,
+      selection: pending.selection,
+      scrollProgress: pending.scrollProgress,
+    });
+  }, [cancelMarkdownModeChange, editor, effectiveReadOnly, enterMarkdownMode]);
 
   const resetMarkdownMode = useCallback(() => {
     markdownModeSnapshotRef.current = null;
     pendingSourceSelectionRef.current = null;
     pendingRichFocusMemoIdRef.current = null;
+    markdownEntryConfirmationRef.current = null;
+    setMarkdownModeLossConfirmation(null);
     setMarkdownSourceState("");
     markdownSourceRef.current = "";
     onUnsafeRichTableEdit(false);
@@ -211,6 +290,15 @@ export const useEditorMarkdownMode = ({
     markdown: string,
     options?: { force?: boolean },
   ) => {
+    const pendingEntry = markdownEntryConfirmationRef.current;
+    if (
+      pendingEntry
+      && (
+        pendingEntry.identity.memoId !== memoId
+        || JSON.stringify(pendingEntry.identity.contentJson) !== JSON.stringify(content)
+      )
+    ) cancelMarkdownModeChange();
+
     const keepLiveSource = !options?.force
       && isMarkdownMode
       && shouldKeepLiveMarkdownSource({
@@ -228,7 +316,7 @@ export const useEditorMarkdownMode = ({
     onUnsafeRichTableEdit(false);
     markdownModeSnapshotRef.current = createMarkdownModeSnapshot(memoId, content, nextSource);
     return keepLiveSource;
-  }, [isMarkdownMode, onUnsafeRichTableEdit]);
+  }, [cancelMarkdownModeChange, isMarkdownMode, onUnsafeRichTableEdit]);
 
   const clearMarkdownSnapshot = useCallback(() => {
     markdownModeSnapshotRef.current = null;
@@ -236,12 +324,15 @@ export const useEditorMarkdownMode = ({
 
   return {
     applyMarkdownSourceToRichText,
+    cancelMarkdownModeChange,
     clearMarkdownSnapshot,
+    confirmMarkdownModeChange,
     handleMarkdownModeChange,
     handleMarkdownSourceReady,
     getMarkdownSource,
     hydrateMarkdownSource,
     isMarkdownMode,
+    markdownModeLossConfirmation,
     markdownModeSnapshotRef,
     markdownSource,
     markdownSourceEditorRef,

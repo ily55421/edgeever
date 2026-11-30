@@ -1,0 +1,113 @@
+name: Windows Offline acceptance
+
+on:
+  pull_request:
+    paths:
+      - "apps/api/**"
+      - "apps/desktop/**"
+      - "apps/web/**"
+      - "crates/desktop-sidecar/**"
+      - "migrations/**"
+      - "packages/shared/**"
+      - "patches/**"
+      - "scripts/build-desktop-offline.mjs"
+      - "scripts/offline-*.mjs"
+      - "scripts/verify-desktop-offline.mjs"
+      - "scripts/windows-offline-ci.*"
+      - "tests/desktop-offline-*.integration.mjs"
+      - "package.json"
+      - "bun.lock"
+      - "bunfig.toml"
+      - ".github/workflows/windows-offline-acceptance.yml"
+  schedule:
+    - cron: "30 4 * * 6"
+  workflow_dispatch:
+    inputs:
+      image_network:
+        description: Use deterministic network stubs or verify both stubbed and real public image downloads
+        type: choice
+        options: [stub, both]
+        default: stub
+
+permissions:
+  contents: read
+
+concurrency:
+  group: edgeever-windows-offline-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-offline:
+    if: github.repository == 'tianma-if/edgeever'
+    name: Build and verify Windows Offline x64
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env:
+      EDGE_EVER_OFFLINE_CI_NETWORK: ${{ github.event_name == 'pull_request' && 'stub' || github.event_name == 'schedule' && 'both' || inputs.image_network || 'stub' }}
+      EDGE_EVER_OFFLINE_CI_ARTIFACTS: ${{ runner.temp }}\edgeever-offline-ci-evidence
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\bun\install\cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            crates/desktop-sidecar/target
+          key: ${{ runner.os }}-rust-${{ hashFiles('crates/desktop-sidecar/Cargo.lock', 'crates/desktop-sidecar/**/*.rs') }}
+          restore-keys: |
+            ${{ runner.os }}-rust-
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            bun install --frozen-lockfile
+            $installExitCode = $LASTEXITCODE
+            if ($installExitCode -eq 0) { exit 0 }
+            if ($attempt -eq 3) { exit $installExitCode }
+            Write-Warning "Dependency installation failed on attempt $attempt; retrying."
+            Start-Sleep -Seconds (15 * $attempt)
+          }
+
+      - name: Install Playwright Chromium
+        run: bunx playwright install chromium
+
+      - name: Mark the build boundary for packaged image acceptance
+        shell: pwsh
+        run: |
+          $buildNotBefore = [DateTimeOffset]::UtcNow.ToString("o")
+          "EDGE_EVER_OFFLINE_CI_BUILD_NOT_BEFORE=$buildNotBefore" >> $env:GITHUB_ENV
+
+      - name: Build and verify packaged Windows Offline acceptance
+        run: bun scripts/windows-offline-ci.mjs
+
+      - name: Upload JSON reports and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-offline-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}\edgeever-offline-ci-evidence
+          if-no-files-found: warn
+          retention-days: 14

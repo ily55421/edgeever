@@ -1,17 +1,20 @@
 {
-  "version": "2.34.1",
+  "version": "2.35.0",
   "changes": {
     "en-US": [
-      "Android notes and the editor load original images again, fixing blurry or distorted thumbnails. If you self-host, upgrade your server first to restore image clarity even on older Android clients.",
-      "Leeef Reader excerpt dates appear in smaller text, including older excerpts with the original date label."
+      "The Offline edition now keeps pasted images available locally and preserves their original note content after restart.",
+      "Markdown export explains when local resources remain as links, so you can cancel before exporting a document that needs its local files.",
+      "Large local note lists and paginated searches use bounded reads and compact indexes for more predictable performance."
     ],
     "zh-CN": [
-      "Android 笔记正文和编辑器恢复加载原图，修复缩略图模糊或失真的问题。自托管用户请先升级服务端，旧版 Android 客户端也能恢复清晰显示。",
-      "Leeef Reader 书摘的日期使用更小的字号，旧版带「摘录于」前缀的书摘也会生效。"
+      "离线版现在会将粘贴的图片保存在本地，并在重启后保留笔记原始内容。",
+      "Markdown 导出会明确提示本地资源仍将保留为链接，用户可以在导出依赖本地文件的文档前取消操作。",
+      "大型本地笔记列表和分页搜索改用有界读取与紧凑索引，性能更加稳定可预测。"
     ],
     "ja": [
-      "Android のノートとエディターで元の画像を読み込むように戻し、サムネイルのぼやけや乱れを解消しました。セルフホストの場合は、旧版の Android アプリでも画像が鮮明に表示されるよう、先にサーバーを更新してください。",
-      "Leeef Reader の抜粋の日付を小さく表示します。従来の日付ラベルが付いた抜粋にも適用されます。"
+      "オフライン版で貼り付けた画像をローカルに保持し、再起動後もノートの元の内容を維持できるようになりました。",
+      "Markdown 書き出しではローカルリソースがリンクとして残る場合を明示し、ローカルファイルが必要な文書の書き出しを取り消せます。",
+      "大きなローカルノート一覧とページング検索で上限付き読み取りとコンパクトなインデックスを使用し、より安定した予測可能な性能を実現しました。"
     ]
   }
 }

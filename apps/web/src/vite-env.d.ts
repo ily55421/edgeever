@@ -62,9 +62,18 @@ interface EdgeEverDesktopBridge {
   copyImage(bytes: Uint8Array): Promise<boolean>;
   copyFile(bytes: Uint8Array, filename: string): Promise<boolean>;
   readClipboard?(): Promise<{ html: string; text: string; images: Uint8Array[] }>;
-  downloadPasteImages?(urls: string[]): Promise<Array<
-    { url: string; error: string } | { url: string; bytes: Uint8Array; mimeType: string; filename: string }
+  downloadPasteImages?(requestIdOrUrls: string | string[], urls?: string[]): Promise<Array<
+    { url: string; error: string }
+    | { url: string; bytes: Uint8Array; mimeType: string; filename: string }
   >>;
+  cancelPasteImages?(requestId: string): void;
+  onPasteImageProgress?(callback: (requestId: string, progress: {
+    phase: "downloading";
+    completed: number;
+    total: number;
+    errorCode?: string;
+  }) => void): () => void;
+  inspectResources(refs: import("@/lib/resource-integrity").ResourceReference[]): Promise<import("@/lib/resource-integrity").ResourceInspection>;
   setSessionToken(value: string): Promise<{ stored: boolean }>;
   clearSessionToken(): Promise<{ stored: false }>;
   testPicGoConnection(input: { endpoint: string; serverKey?: string }): Promise<boolean>;

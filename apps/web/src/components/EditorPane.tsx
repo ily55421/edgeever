@@ -130,9 +130,15 @@ import {
 import { memoShareQueryKey } from "@/lib/memo-share-query";
 import { AiSidebar, readAiSidebarOpen, readAiSidebarWidth, writeAiSidebarOpen } from "./ai-sidebar/AiSidebar";
 import { AiSidebarErrorBoundary } from "./ai-sidebar/AiSidebarErrorBoundary";
-import { api } from "@/lib/api";
+import { api, getConfiguredDesktopApiBaseUrl } from "@/lib/api";
+import { ResourceIntegrityDialog } from "./editor/ResourceIntegrityDialog";
+import { MarkdownLossPreview } from "./editor/MarkdownLossPreview";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+import { AppConfirmDialog } from "./dialogs/ConfirmDialogs";
+import { useResourceIntegrity } from "./editor/useResourceIntegrity";
 import { isDesktopResourceRuntime, stageDesktopResource, toDesktopResourceDownloadUrl, toDesktopResourceUrl } from "@/lib/desktop-resources";
-import { contentReferencesStagedResourceUrl, findMatchingMemoResource, repairMemoStagedResourceUrls, repairTiptapStagedResourceUrls } from "@/lib/staged-resource-repair";
+import { contentReferencesStagedResourceUrl, repairMemoStagedResourceUrls, repairTiptapStagedResourceUrls } from "@/lib/staged-resource-repair";
+import { stageResourceUploadFallback } from "@/lib/resource-upload-fallback";
 import { noteCoverTagCssVariables } from "@/lib/note-cover-tags";
 import { cn, parseTagsText } from "@/lib/utils";
 import {
@@ -242,7 +248,7 @@ import {
 import { createFileBatchQueue, processFileUploadBatch } from "@/lib/file-batch";
 import { resourceToMarkdown } from "@/lib/markdown-resource-paste";
 import { pasteBlockMarkdown } from "@/lib/markdown-text-paste";
-import { localizeOfflineImages, pasteOfflineImages, type PasteImageOptions } from "@/lib/offline-image-paste";
+import { downloadDesktopPasteImages, localizeOfflineImages, pasteOfflineImages, type PasteImageOptions, type PasteImageProgress, type PasteImageTaskHandle } from "@/lib/offline-image-paste";
 import { MEMO_ID_REMAPPED_EVENT, MEMO_SYNC_ACKNOWLEDGED_EVENT } from "@/lib/sync-events";
 import { useStandaloneMobileEditor } from "@/hooks/useStandaloneMobileEditor";
 import { statusSettleMotion } from "@/lib/motion";
@@ -496,7 +502,7 @@ const RichEditorPane = ({
   const [memoFields, setMemoFields] = useState<EditorMemoFields>({ memoId: null, title: "", tagsText: "" });
   const memoFieldsRef = useRef(memoFields);
   memoFieldsRef.current = memoFields;
-  const { memoId: fieldsMemoId, title, tagsText } = memoFields;
+  const { title, tagsText } = memoFields;
   const {
     dirtyVersion,
     hasUnsavedChanges,
@@ -521,6 +527,10 @@ const RichEditorPane = ({
   const [editorContentVersion, setEditorContentVersion] = useState(0);
   const { chooseFailure: chooseImgBedFailure, failureDialog: imgBedFailureDialog } = useBrowserImgBedFailure(`${localDataScope}:${memo?.id ?? ""}`);
   const [imageUploadState, setImageUploadState] = useState<"idle" | "compressing" | "uploading" | "error">("idle");
+  const [imageTaskProgress, setImageTaskProgress] = useState<PasteImageProgress | null>(null);
+  const imageTasksRef = useRef(new Map<PasteImageTaskHandle, () => boolean>());
+  const imageTaskRef = useRef<PasteImageTaskHandle | null>(null);
+  const imageTaskProgressRef = useRef(new Map<PasteImageTaskHandle, PasteImageProgress>());
   const [imageLocalizationNotice, setImageLocalizationNotice] = useState<"uploading" | "done" | "empty" | "error" | null>(null);
   useEffect(() => { setImageLocalizationNotice(null); }, [memo?.id]);
   const [imagePreview, setImagePreview] = useState<ImagePreviewRequestDetail | null>(null);
@@ -1093,30 +1103,7 @@ const RichEditorPane = ({
       return { ...resource, url: toDesktopResourceUrl(resource.url) };
     } catch (error) {
       if (!isDesktopResourceRuntime()) throw error;
-      const listed = await repository.listResources().catch(() => ({ resources: [] as Array<{ memoId?: string; url: string; filename?: string | null; kind?: string | null; mimeType?: string | null; byteSize?: number }> }));
-      const existing = findMatchingMemoResource(
-        listed.resources.filter((item) => item.memoId === targetMemoId),
-        uploadFile.name,
-        isImage ? "image" : "attachment",
-      );
-      if (existing) {
-        return {
-          kind: isImage ? "image" as const : "attachment" as const,
-          filename: existing.filename || uploadFile.name,
-          mimeType: existing.mimeType || uploadFile.type || null,
-          byteSize: existing.byteSize ?? uploadFile.size,
-          url: toDesktopResourceUrl(existing.url),
-        };
-      }
-      const staged = await stageDesktopResource(targetMemoId, uploadFile);
-      if (!staged) throw error;
-      return {
-        kind: isImage ? "image" as const : "attachment" as const,
-        filename: uploadFile.name,
-        mimeType: uploadFile.type || null,
-        byteSize: uploadFile.size,
-        url: `edgeever-staged://${staged.id}`,
-      };
+      return stageResourceUploadFallback(targetMemoId, uploadFile, isImage, error, stageDesktopResource);
     }
   }, [repository, t, chooseImgBedFailure]);
 
@@ -1130,22 +1117,60 @@ const RichEditorPane = ({
     const resolveTarget = () => resolveEditorInsertionMemoId(
       editorInstanceMemoIdentityRef.current, requestedInstanceKey, requestedMemoId, memoRef.current?.id,
     );
+    let task: PasteImageTaskHandle | null = null;
+    const isCurrent = () => Boolean(resolveTarget()) && !memoRef.current?.isDeleted
+      && headingShortcutSurfaceRef.current.markdown === requestedMarkdownMode;
+    const publishProgress = (fallback: PasteImageProgress | null = null) => {
+      const tasks = [...imageTasksRef.current.keys()];
+      const activeTask = tasks.find(item => item.canCancel) ?? tasks.find(item => item.canRetry) ?? null;
+      imageTaskRef.current = activeTask;
+      const progress = activeTask ? imageTaskProgressRef.current.get(activeTask) ?? fallback : fallback?.errorCode ? fallback : null;
+      setImageTaskProgress(progress ? {
+        ...progress,
+        canCancel: tasks.some(item => item.canCancel),
+        canRetry: !tasks.some(item => item.canCancel) && tasks.some(item => item.canRetry),
+      } : null);
+    };
     return {
-      download: (urls) => desktop.downloadPasteImages!(urls),
+      download: (urls, context) => downloadDesktopPasteImages(desktop, urls, context),
       upload: (file) => {
         const targetMemoId = resolveTarget();
         if (!targetMemoId) throw new Error("The active note changed during image import");
         return uploadEditorResource(targetMemoId, file, true, true);
       },
-      isCurrent: () => Boolean(resolveTarget()) && !memoRef.current?.isDeleted
-        && headingShortcutSurfaceRef.current.markdown === requestedMarkdownMode,
+      isCurrent,
       begin: async () => (await import("@/lib/desktop-sync")).pauseDesktopSyncForImport(),
       persist: async () => { await persistResourceInsertionDraftRef.current(); },
+      onTask: next => {
+        if (!next && (!task || !imageTasksRef.current.has(task))) return;
+        const terminalProgress = task ? imageTaskProgressRef.current.get(task) ?? null : null;
+        if (task) {
+          imageTasksRef.current.delete(task);
+          imageTaskProgressRef.current.delete(task);
+        }
+        if (imageTaskRef.current === task) imageTaskRef.current = null;
+        if (!isCurrent()) return;
+        if (next) {
+          task = next;
+          imageTasksRef.current.set(next, isCurrent);
+        }
+        publishProgress(next ? null : terminalProgress);
+      },
+      onProgress: progress => {
+        if (!isCurrent() || !task) return;
+        if (imageTasksRef.current.has(task)) imageTaskProgressRef.current.set(task, progress);
+        publishProgress(progress);
+      },
       onState: (state) => {
-        setImageUploadState(state);
-        setImageLocalizationNotice(previous => state === "idle" ? (previous === "uploading" ? null : previous) : state);
+        if (!isCurrent()) return;
+        const tasks = [...imageTasksRef.current.keys()];
+        const currentState = tasks.some(item => item.canCancel) ? "uploading"
+          : tasks.some(item => item.canRetry) ? "error" : state;
+        setImageUploadState(currentState);
+        setImageLocalizationNotice(previous => currentState === "idle" ? (previous === "uploading" ? null : previous) : currentState);
       },
       onImported: () => {
+        if (!isCurrent()) return;
         setImageLocalizationNotice("done");
         void queryClient.invalidateQueries({ queryKey: ["resources"] });
       },
@@ -1544,6 +1569,9 @@ const RichEditorPane = ({
 
   const {
     clearMarkdownSnapshot,
+    cancelMarkdownModeChange,
+    confirmMarkdownModeChange,
+    markdownModeLossConfirmation,
     handleMarkdownModeChange,
     handleMarkdownSourceReady,
     getMarkdownSource,
@@ -1564,10 +1592,38 @@ const RichEditorPane = ({
     onUnsafeRichTableEdit: setRichTableEditBlocked,
   });
   const useMarkdownSourceEditor = !useMobilePlainTextEditor && isMarkdownMode;
+  const resourceIntegrity = useResourceIntegrity({
+    identity: `${localDataScope}:${memo?.id ?? ""}`,
+    getDocument: () => useMobilePlainTextEditor
+      ? markdownToDoc(getMobilePlainTextValue())
+      : useMarkdownSourceEditor ? markdownToDoc(getMarkdownSource()) : editorRef.current?.getJSON() as TiptapDoc | null,
+    apiBaseUrl: getConfiguredDesktopApiBaseUrl() || undefined,
+  });
   useEffect(() => {
     setImageUploadState("idle");
     setImageLocalizationNotice(null);
   }, [effectiveReadOnly, isMarkdownMode, memo?.isDeleted]);
+  useEffect(() => {
+    for (const [task, isCurrent] of imageTasksRef.current) {
+      if (effectiveReadOnly || !isCurrent()) task.dispose();
+    }
+    const tasks = [...imageTasksRef.current.keys()];
+    const activeTask = tasks.find(task => task.canCancel) ?? tasks.find(task => task.canRetry) ?? null;
+    imageTaskRef.current = activeTask;
+    const progress = activeTask ? imageTaskProgressRef.current.get(activeTask) : null;
+    setImageTaskProgress(progress ? {
+      ...progress,
+      canCancel: tasks.some(task => task.canCancel),
+      canRetry: !tasks.some(task => task.canCancel) && tasks.some(task => task.canRetry),
+    } : null);
+    setImageUploadState(tasks.some(task => task.canCancel) ? "uploading" : tasks.some(task => task.canRetry) ? "error" : "idle");
+    setImageLocalizationNotice(null);
+  }, [effectiveReadOnly, isMarkdownMode, localDataScope, memo?.id, memo?.isDeleted]);
+  useEffect(() => () => {
+    for (const task of imageTasksRef.current.keys()) task.dispose();
+    imageTasksRef.current.clear();
+    imageTaskProgressRef.current.clear();
+  }, []);
   const handleLocalizeImages = () => {
     if (effectiveReadOnly || imageUploadState === "uploading" || imageUploadState === "compressing") return;
     const handled = useMarkdownSourceEditor
@@ -3137,6 +3193,7 @@ const RichEditorPane = ({
     wechatCopyError,
   } = useEditorDocumentActions({
     canShareMemo: Boolean(memo && !readOnly),
+    confirmResourceExport: resourceIntegrity.confirmExport,
     documentActionRequest,
     editor,
     effectiveReadOnly,
@@ -3449,6 +3506,9 @@ const RichEditorPane = ({
       mobileNotebookSheetOpen ||
       noteLinkPickerOpen ||
       externalLinkDialogOpen ||
+      resourceIntegrity.open ||
+      resourceIntegrity.exportConfirmation ||
+      markdownModeLossConfirmation ||
       resourceDialog ||
       imagePreview
   );
@@ -4030,7 +4090,11 @@ const RichEditorPane = ({
     t,
   });
 
-  const imageUploadLabel = imageLocalizationNotice
+  const imageUploadLabel = imageTaskProgress?.errorCode === "image_import_cancelled"
+    ? t("editor.imageTask.errors.image_import_cancelled")
+    : imageTaskProgress
+    ? `${t(`editor.imageTask.${imageTaskProgress.phase}`, { completed: imageTaskProgress.completed, total: imageTaskProgress.total })}${imageTaskProgress.errorCode ? ` · ${t(`editor.imageTask.errors.${imageTaskProgress.errorCode}`, { defaultValue: t("editor.imageTask.errors.image_import_failed") })}` : ""}`
+    : imageLocalizationNotice
     ? t(`editor.imageLocalization.${imageLocalizationNotice}`)
     : imageUploadState === "error"
       ? t("editor.uploadState.failed")
@@ -4229,6 +4293,46 @@ const RichEditorPane = ({
     <div className="relative flex h-full min-w-0 bg-transparent">
       <div ref={editorColumnRef} className="relative flex h-full min-w-0 min-h-0 flex-1 flex-col">
       {selectionActionBar}
+      {markdownModeLossConfirmation && (
+        <Dialog open onOpenChange={open => { if (!open) cancelMarkdownModeChange(); }}>
+          <DialogContent className="flex max-h-[85vh] max-w-2xl flex-col overflow-hidden">
+            <DialogHeader className="shrink-0">
+              <DialogTitle>{t("editor.markdownLoss.title")}</DialogTitle>
+              <DialogDescription>{t("editor.markdownLoss.description")}</DialogDescription>
+            </DialogHeader>
+            <h3 className="shrink-0 text-sm font-medium">{t("editor.markdownLoss.previewTitle")}</h3>
+            <div className="min-h-0 overflow-y-auto">
+              <MarkdownLossPreview markdown={markdownModeLossConfirmation.markdownSource} structures={markdownModeLossConfirmation.structures} />
+            </div>
+            <DialogFooter className="shrink-0 gap-2">
+              <Button variant="outline" onClick={cancelMarkdownModeChange}>{t("editor.markdownLoss.cancel")}</Button>
+              <Button onClick={confirmMarkdownModeChange}>{t("editor.markdownLoss.continue")}</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+      {resourceIntegrity.open && (
+        <ResourceIntegrityDialog
+          report={resourceIntegrity.report}
+          checking={resourceIntegrity.checking}
+          error={resourceIntegrity.error}
+          canLocalize={Boolean(window.edgeeverDesktop?.isOffline) && !effectiveReadOnly && !memo.isDeleted}
+          onClose={resourceIntegrity.close}
+          onCheck={() => void resourceIntegrity.check()}
+          onLocalize={() => { resourceIntegrity.close(); handleLocalizeImages(); }}
+        />
+      )}
+      {resourceIntegrity.exportConfirmation && (
+        <AppConfirmDialog
+          title={t(resourceIntegrity.exportConfirmation.format === "markdown" ? "editor.resourceIntegrity.markdownExportTitle" : "editor.resourceIntegrity.exportTitle")}
+          description={t(resourceIntegrity.exportConfirmation.format === "markdown" ? "editor.resourceIntegrity.markdownExportDescription" : "editor.resourceIntegrity.exportDescription")}
+          confirmLabel={t("editor.resourceIntegrity.exportContinue")}
+          tone="neutral"
+          onCancel={resourceIntegrity.cancelExport}
+          onConfirm={resourceIntegrity.proceedExport}
+          error={resourceIntegrity.exportChanged ? t("editor.resourceIntegrity.exportChanged") : null}
+        />
+      )}
       <ExternalLinkDialog
         open={externalLinkDialogOpen}
         onOpenChange={setExternalLinkDialogOpen}
@@ -4389,7 +4493,7 @@ const RichEditorPane = ({
               <span className="hidden shrink-0 whitespace-nowrap text-xs tabular-nums text-slate-400 sm:inline">
                 {t("editor.characterCount", { count: characterCount })}
               </span>
-            {(imageUploadState !== "idle" || imageLocalizationNotice) && (
+            {(imageUploadState !== "idle" || imageLocalizationNotice || imageTaskProgress) && (
               <IconTooltip label={imageUploadLabel ?? ""}>
               <span
                 role="status"
@@ -4402,7 +4506,7 @@ const RichEditorPane = ({
                     : "bg-slate-100 text-slate-700"
                 )}
               >
-                {imageLocalizationNotice
+                {imageTaskProgress || imageLocalizationNotice
                   ? imageUploadLabel
                   : imageUploadState === "error"
                     ? t("editor.uploadState.fileFailed")
@@ -4412,6 +4516,8 @@ const RichEditorPane = ({
               </span>
               </IconTooltip>
             )}
+            {imageTaskProgress?.canCancel && <Button size="sm" variant="ghost" onClick={() => { for (const task of imageTasksRef.current.keys()) if (task.canCancel) task.cancel(); }}>{t("editor.imageTask.cancel")}</Button>}
+            {imageTaskProgress?.canRetry && <Button size="sm" variant="outline" onClick={() => { for (const task of imageTasksRef.current.keys()) task.retry(); }}>{t("editor.imageTask.retry")}</Button>}
             <IconTooltip label={saveStatusReason ? `${saveStatusLabel}. ${saveStatusReason}` : saveStatusLabel}>
             <m.span
               key={`${saveState}-${String(hasUnsavedChanges)}`}
@@ -4664,6 +4770,15 @@ const RichEditorPane = ({
                   <ReplaceAll className="h-4 w-4 text-slate-500" />
                   {t("editor.replaceCurrentMemo")}
                 </DropdownMenuItem>
+                {window.edgeeverDesktop?.inspectResources && (
+                  <DropdownMenuItem
+                    className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
+                    onSelect={() => void resourceIntegrity.check()}
+                  >
+                    <CircleAlert className="h-4 w-4 text-slate-500" />
+                    {t("editor.resourceIntegrity.title")}
+                  </DropdownMenuItem>
+                )}
                 {window.edgeeverDesktop?.isOffline && (
                   <DropdownMenuItem
                     className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"

@@ -26,11 +26,12 @@ import {
   type TagSummary,
   type TiptapDoc,
 } from "@edgeever/shared";
-import { liveQuery } from "dexie";
+import Dexie, { liveQuery } from "dexie";
 import type { MemoFilterMode, MemoSortMode } from "@/lib/app-helpers";
 import { api, type SyncChangesResponse } from "@/lib/api";
 import { localDb, selectNewestLocalDraft, type LocalDraft, type LocalMemo, type LocalNotebook, type LocalResource, type LocalRevision } from "@/lib/local-db";
 import { cacheLocalResourceBytes, localResourceUrl, removeCachedLocalResourceBytes } from "@/lib/local-resource-cache";
+import { getLocalListCacheGeneration, getOrLoadLocalListCache } from "@/lib/local-list-cache";
 import { NotebookNotEmptyError, notebooksBlockedByPendingDeletes } from "@/lib/notebook-delete";
 import { isBrowserOffline } from "@/lib/network-status";
 import { parseTagsText } from "@/lib/utils";
@@ -228,18 +229,24 @@ export const syncLocalMirror = (scope: string) => {
   return operation;
 };
 
-export const listLocalNotebooks = async (scope: string): Promise<{ notebooks: Notebook[] }> => {
-  const notebooks = await localDb.notebooks.where("scope").equals(scope).toArray();
-  const memos = await localDb.memos.where("scope").equals(scope).toArray();
-  const activeMemos = memos.filter((memo) => !memo.isDeleted);
-  const counts = new Map<string, { count: number; last: string | null }>();
+const isLocalDatabaseTransactionActive = () => Dexie.currentTransaction?.db === localDb;
 
-  for (const memo of activeMemos) {
-    const current = counts.get(memo.notebookId) ?? { count: 0, last: null };
-    current.count += 1;
-    if (!current.last || memo.updatedAt > current.last) current.last = memo.updatedAt;
-    counts.set(memo.notebookId, current);
-  }
+export const listLocalNotebooks = async (scope: string): Promise<{ notebooks: Notebook[] }> => {
+  const [notebooks, aggregates] = await Promise.all([
+    localDb.notebooks.where("scope").equals(scope).toArray(),
+    getOrLoadLocalListCache(`notebook-aggregates:${scope}`, async () => {
+      const counts = new Map<string, { count: number; last: string | null }>();
+      await localDb.memos.where("scope").equals(scope).each((memo) => {
+        if (memo.isDeleted) return;
+        const current = counts.get(memo.notebookId) ?? { count: 0, last: null };
+        current.count += 1;
+        if (!current.last || memo.updatedAt > current.last) current.last = memo.updatedAt;
+        counts.set(memo.notebookId, current);
+      });
+      return [...counts.entries()].map(([notebookId, value]) => [notebookId, value.count, value.last] as const);
+    }, { bypassCache: isLocalDatabaseTransactionActive() }),
+  ]);
+  const counts = new Map(aggregates.map(([notebookId, count, last]) => [notebookId, { count, last }]));
 
   return {
     notebooks: notebooks
@@ -252,43 +259,97 @@ export const listLocalNotebooks = async (scope: string): Promise<{ notebooks: No
   };
 };
 
+const getLocalMemoListKey = (scope: string, params: LocalMemoListParams) => {
+  const requestedNotebookIds = params.notebookIds ?? (params.notebookId ? [params.notebookId] : null);
+  const notebookIds = requestedNotebookIds?.length ? [...new Set(requestedNotebookIds)].sort() : null;
+  const q = params.q?.trim().toLocaleLowerCase() || null;
+  const tag = params.tag?.trim().toLocaleLowerCase() || null;
+  return JSON.stringify([
+    scope,
+    notebookIds,
+    q,
+    tag,
+    Boolean(params.trash),
+    params.filter ?? null,
+    params.sort ?? "updated-desc",
+  ]);
+};
+
+const cloneLocalMemoSummary = (memo: MemoSummary): MemoSummary => ({
+  ...memo,
+  tags: [...memo.tags],
+  ...(memo.diagramPreview ? {
+    diagramPreview: { ...memo.diagramPreview, labels: [...memo.diagramPreview.labels] },
+  } : {}),
+  ...(memo.tablePreview ? {
+    tablePreview: { ...memo.tablePreview, fieldNames: [...memo.tablePreview.fieldNames] },
+  } : {}),
+});
+
+const compareLocalMemoSummaries = (left: MemoSummary, right: MemoSummary, params: LocalMemoListParams) => {
+  if (params.trash) return (right.deletedAt ?? "").localeCompare(left.deletedAt ?? "") || right.id.localeCompare(left.id);
+  if (left.isPinned !== right.isPinned) return left.isPinned ? -1 : 1;
+  if (params.sort === "created-desc") return right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id);
+  if (params.sort === "title-asc" || params.sort === "title-desc") {
+    const titleCompare = (left.title || left.excerpt).localeCompare(right.title || right.excerpt, "zh-CN");
+    if (titleCompare !== 0) return params.sort === "title-desc" ? -titleCompare : titleCompare;
+    return right.updatedAt.localeCompare(left.updatedAt);
+  }
+  return right.updatedAt.localeCompare(left.updatedAt) || right.id.localeCompare(left.id);
+};
+
+type LocalMemoListSnapshot = { memos: MemoSummary[] } | { ids: string[] };
+
 export const listLocalMemos = async (scope: string, params: LocalMemoListParams): Promise<LocalMemoListResponse> => {
-  let memos = await localDb.memos.where("scope").equals(scope).toArray();
-  const notebookIds = params.notebookIds ?? (params.notebookId ? [params.notebookId] : null);
+  const requestedNotebookIds = params.notebookIds ?? (params.notebookId ? [params.notebookId] : null);
+  const notebookIds = requestedNotebookIds?.length ? new Set(requestedNotebookIds) : null;
   const q = params.q?.trim().toLocaleLowerCase();
   const tag = params.tag?.trim().toLocaleLowerCase();
-
-  memos = memos.filter((memo) => {
-    if (memo.isDeleted !== Boolean(params.trash)) return false;
-    if (notebookIds?.length && !notebookIds.includes(memo.notebookId)) return false;
-    if (tag && !memo.tags.some((memoTag) => memoTag.toLocaleLowerCase() === tag)) return false;
-    if (params.filter === "tagged" && memo.tags.length === 0) return false;
-    if (params.filter === "untagged" && memo.tags.length > 0) return false;
-    if (params.filter === "pinned" && !memo.isPinned) return false;
-    if (q && ![memo.title || DEFAULT_MEMO_TITLE, memo.excerpt, memo.contentText, memo.tags.join(" ")].some((value) => value?.toLocaleLowerCase().includes(q))) return false;
-    return true;
-  });
-
-  memos.sort((left, right) => {
-    if (params.trash) return (right.deletedAt ?? "").localeCompare(left.deletedAt ?? "") || right.id.localeCompare(left.id);
-    if (left.isPinned !== right.isPinned) return left.isPinned ? -1 : 1;
-    if (params.sort === "created-desc") return right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id);
-    if (params.sort === "title-asc" || params.sort === "title-desc") {
-      const titleCompare = (left.title || left.excerpt).localeCompare(right.title || right.excerpt, "zh-CN");
-      if (titleCompare !== 0) return params.sort === "title-desc" ? -titleCompare : titleCompare;
-      return right.updatedAt.localeCompare(left.updatedAt);
-    }
-    return right.updatedAt.localeCompare(left.updatedAt) || right.id.localeCompare(left.id);
-  });
-
-  const totalCount = memos.length;
-  const offset = Math.max(0, params.offset ?? 0);
-  const page = memos.slice(offset, offset + (params.limit ?? 50));
-  return {
-    memos: page.map(toSummary),
-    ...(params.includeTotal === false ? {} : { totalCount }),
-    nextCursor: offset + page.length < totalCount ? String(offset + page.length) : null,
+  const key = getLocalMemoListKey(scope, params);
+  const bypassCache = isLocalDatabaseTransactionActive();
+  const load = async (): Promise<LocalMemoListSnapshot> => {
+    const memos: MemoSummary[] = [];
+    await localDb.memos.where("scope").equals(scope).each((memo) => {
+      if (memo.isDeleted !== Boolean(params.trash)) return;
+      if (notebookIds && !notebookIds.has(memo.notebookId)) return;
+      if (tag && !memo.tags.some((memoTag) => memoTag.toLocaleLowerCase() === tag)) return;
+      if (params.filter === "tagged" && memo.tags.length === 0) return;
+      if (params.filter === "untagged" && memo.tags.length > 0) return;
+      if (params.filter === "pinned" && !memo.isPinned) return;
+      if (q && ![memo.title || DEFAULT_MEMO_TITLE, memo.excerpt, memo.contentText, memo.tags.join(" ")].some((value) => value?.toLocaleLowerCase().includes(q))) return;
+      memos.push(toSummary(memo));
+    });
+    memos.sort((left, right) => compareLocalMemoSummaries(left, right, params));
+    return { memos };
   };
+
+  while (true) {
+    const generation = getLocalListCacheGeneration();
+    const snapshot = await getOrLoadLocalListCache<LocalMemoListSnapshot>(key, load, {
+      bypassCache,
+      getItemCount: (value) => "memos" in value ? value.memos.length : 0,
+      compact: (value) => "memos" in value ? { ids: value.memos.map((memo) => memo.id) } : value,
+    });
+    if (!bypassCache && generation !== getLocalListCacheGeneration()) continue;
+
+    const totalCount = "memos" in snapshot ? snapshot.memos.length : snapshot.ids.length;
+    const offset = Math.max(0, params.offset ?? 0);
+    const end = offset + (params.limit ?? 50);
+    let page: MemoSummary[];
+    if ("memos" in snapshot) {
+      page = snapshot.memos.slice(offset, end);
+    } else {
+      // Only read this page's bodies after a summary snapshot has been compacted.
+      const memos = await localDb.memos.bulkGet(snapshot.ids.slice(offset, end).map((id): [string, string] => [scope, id]));
+      if (!bypassCache && generation !== getLocalListCacheGeneration()) continue;
+      page = memos.filter((memo): memo is LocalMemo => Boolean(memo)).map(toSummary);
+    }
+    return {
+      memos: page.map(cloneLocalMemoSummary),
+      ...(params.includeTotal === false ? {} : { totalCount }),
+      nextCursor: offset + page.length < totalCount ? String(offset + page.length) : null,
+    };
+  }
 };
 
 export const getLocalMemo = async (scope: string, memoId: string) => {

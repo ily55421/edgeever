@@ -451,6 +451,124 @@ describe("offline Markdown source paste", () => {
       expect(h.text()).toBe(expected);
     }
   });
+
+  test("retries only failed Markdown image sources after one ordinary paste", async () => {
+    const h = harness();
+    const second = "https://images.example.org/retry.png";
+    const clipboard = `${image}\n![retry](${second})`;
+    const requested = [];
+    const uploads = [];
+    let round = 0;
+    let task;
+    let cleared = false;
+    h.options.download = urls => {
+      requested.push(urls);
+      round++;
+      return Promise.resolve(round === 1
+        ? [result(), { url: second, error: "image_download_failed" }]
+        : [{ ...result(second), filename: "retry.png" }]);
+    };
+    h.options.upload = async file => { uploads.push(file.name); return { url: file.name === "retry.png" ? secondLocal : local }; };
+    h.options.onTask = value => { if (value) task = value; else cleared = true; };
+    expect(h.paste(clipboard)).toBe(true);
+    await settle();
+    expect(task?.canRetry).toBe(true);
+    expect(h.text()).toBe(`${localizedImage}\n![retry](${second})`);
+    task.retry();
+    await settle();
+    expect(cleared).toBe(true);
+    expect(requested).toEqual([[remote, second], [second]]);
+    expect(uploads).toEqual(["image.png", "retry.png"]);
+    expect(h.text()).toBe(`${localizedImage}\n![retry](${secondLocal})`);
+    expect(h.calls.changes).toHaveLength(2);
+    expect(h.calls.persisted).toEqual([
+      `${localizedImage}\n![retry](${second})`,
+      `${localizedImage}\n![retry](${secondLocal})`,
+    ]);
+    expect(h.calls.imported).toBe(1);
+    expect(h.pending().pastes).toEqual([]);
+    expect(h.pending().images).toEqual([]);
+  });
+
+  test("retry after a thrown download localizes the committed fallback without a second paste", async () => {
+    const h = harness("before ORIGINAL after", { anchor: 7, head: 15 });
+    let task;
+    let cleared = false;
+    let downloads = 0;
+    h.options.onTask = value => { if (value) task = value; else cleared = true; };
+    h.options.download = () => { downloads++; if (downloads === 1) throw new Error("native download failed"); return Promise.resolve([result()]); };
+    expect(h.paste()).toBe(true);
+    await settle();
+    expect(task.canRetry).toBe(true);
+    expect(h.text()).toBe(`before ${image} after`);
+    expect(h.pending().pastes).toEqual([]);
+    expect(h.pending().images).toHaveLength(1);
+    h.edit({ from: 0, insert: "typed " });
+    task.retry();
+    await settle();
+    expect(cleared).toBe(true);
+    expect(h.text()).toBe(`typed before ${localizedImage} after`);
+    expect(downloads).toBe(2);
+    expect(h.calls.upload).toHaveLength(1);
+    expect(h.calls.persisted).toEqual([`before ${image} after`, h.text()]);
+    expect(h.calls.transactions.filter(transaction => transaction.docChanged && transaction.isUserEvent("input.paste"))).toHaveLength(1);
+    expect(h.pending()).toEqual({ images: [], pastes: [] });
+    expect(undo(h.view)).toBe(true);
+    expect(h.text()).toBe(`typed before ${image} after`);
+    expect(undo(h.view)).toBe(true);
+    expect(h.text()).toBe(`before ${image} after`);
+    expect(undo(h.view)).toBe(true);
+    expect(h.text()).toBe("before ORIGINAL after");
+  });
+
+  test("persistence retry does not download, upload or insert a committed Markdown paste again", async () => {
+    const h = harness();
+    let task;
+    let cleared = false;
+    h.options.onTask = value => { if (value) task = value; else cleared = true; };
+    h.options.persist = async () => { h.calls.persisted.push(h.text()); if (h.calls.persisted.length === 1) throw new Error("disk full"); };
+    h.paste();
+    h.download.resolve([result()]);
+    await settle();
+    expect(task.canRetry).toBe(true);
+    expect(h.text()).toBe(localizedImage);
+    expect(h.pending()).toEqual({ images: [], pastes: [] });
+    task.retry();
+    await settle();
+    expect(cleared).toBe(true);
+    expect(h.calls.download).toEqual([[remote]]);
+    expect(h.calls.upload).toHaveLength(1);
+    expect(h.calls.persisted).toEqual([localizedImage, localizedImage]);
+    expect(h.calls.changes).toEqual([localizedImage]);
+    expect(h.calls.imported).toBe(1);
+    expect(h.calls.released).toBe(2);
+    expectNormalPasteChange(h);
+    expect(undo(h.view)).toBe(true);
+    expect(h.text()).toBe("");
+    expect(redo(h.view)).toBe(true);
+    expect(h.text()).toBe(localizedImage);
+  });
+
+  test("cancelling a source download inserts the untouched clipboard exactly once", async () => {
+    const h = harness();
+    let task;
+    let progress;
+    let cleared = false;
+    h.options.download = (_urls, { signal }) => new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+    h.options.onTask = value => { if (value) task = value; else cleared = true; };
+    h.options.onProgress = value => { progress = value; };
+    expect(h.paste()).toBe(true);
+    expect(h.text()).toBe("");
+    task.cancel();
+    await settle();
+    expect(cleared).toBe(true);
+    expect(h.text()).toBe(image);
+    expect(h.calls.changes).toEqual([image]);
+    expect(progress).toMatchObject({ errorCode: "image_import_cancelled", canCancel: false, canRetry: false });
+    expect(h.pending().pastes).toEqual([]);
+  });
 });
 
 describe("localized Markdown source native history", () => {
@@ -713,7 +831,7 @@ describe("manual Markdown image localization", () => {
       expect(h.calls.states.at(-1)).toBe("error");
       expect(h.calls.imported).toBe(0);
       expect(undo(h.view)).toBe(false);
-      expect(h.pending().images).toEqual([]);
+      expect(h.pending().images).toHaveLength(1);
     }
   });
 

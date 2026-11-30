@@ -1,6 +1,8 @@
 name: Browser tests
 
 on:
+  schedule:
+    - cron: "0 3 * * *"
   pull_request:
     paths: &browser_paths
       - "apps/web/**"
@@ -23,6 +25,8 @@ on:
       - "scripts/local-dev.mjs"
       - "scripts/prepare-poster-thumbnails.*"
       - "scripts/run-wrangler.mjs"
+      - "scripts/browser-spec-ownership.mjs"
+      - "scripts/browser-spec-ownership.test.mjs"
       - "tests/browser/**"
       - "tests/e2e/**"
       - "tests/note-print.integration.mjs"
@@ -48,7 +52,7 @@ concurrency:
 
 jobs:
   notebook-appearance:
-    if: github.repository == 'tianma-if/edgeever'
+    if: github.repository == 'tianma-if/edgeever' && github.event_name != 'schedule'
     name: Notebook appearance (Chromium and WebKit)
     # Safari's mouse-focus behavior differs from Chromium and from Linux WebKit.
     runs-on: macos-latest
@@ -73,6 +77,9 @@ jobs:
             fi
             sleep "$((15 * attempt))"
           done
+
+      - name: Validate core browser spec run ownership
+        run: bun run verify:browser-spec-ownership && bun test scripts/browser-spec-ownership.test.mjs
 
       - name: Install Chromium and WebKit
         run: bun run test:e2e:install
@@ -106,6 +113,97 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: browser-failure-diagnostics
+          path: |
+            test-results/**/trace.zip
+            test-results/**/test-failed-*.png
+            test-results/**/error-context.md
+          if-no-files-found: ignore
+
+  core-editor-media:
+    if: github.repository == 'tianma-if/edgeever' && github.event_name != 'schedule'
+    name: Core editor, media and recovery flows (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Validate core browser spec run ownership
+        run: bun run verify:browser-spec-ownership && bun test scripts/browser-spec-ownership.test.mjs
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Chromium
+        run: bunx playwright install --with-deps chromium
+
+      - name: Run owned editor, image, restore and recovery specs
+        env:
+          CI: "1"
+        run: >-
+          bun run test:e2e --project=chromium --retries=0
+          tests/e2e/chunked-table-backup.spec.ts
+          tests/e2e/editor-mode-shortcut.spec.ts
+          tests/e2e/image-alignment.spec.ts
+          tests/e2e/image-gallery-deletion.spec.ts
+          tests/e2e/local-list-cache.spec.ts
+          tests/e2e/local-storage-recovery.spec.ts
+          tests/e2e/markdown-image-paste.spec.ts
+          tests/e2e/markdown-loss-confirmation.spec.ts
+
+      - name: Upload core browser diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-editor-media-diagnostics
+          path: |
+            test-results/**/trace.zip
+            test-results/**/test-failed-*.png
+            test-results/**/error-context.md
+          if-no-files-found: ignore
+
+  full-e2e-nightly:
+    if: github.repository == 'tianma-if/edgeever' && github.event_name == 'schedule'
+    name: Remaining browser specs (Chromium nightly)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Validate browser spec ownership
+        run: bun run verify:browser-spec-ownership && bun test scripts/browser-spec-ownership.test.mjs
+
+      - name: Install Chromium
+        run: bunx playwright install --with-deps chromium
+
+      - name: Run remaining specs from browser-tests.full-e2e-nightly
+        shell: bash
+        env:
+          CI: "1"
+        run: |
+          bun scripts/browser-spec-ownership.mjs --list browser-tests.full-e2e-nightly > "$RUNNER_TEMP/browser-nightly-specs.txt"
+          mapfile -t specs < "$RUNNER_TEMP/browser-nightly-specs.txt"
+          bun run test:e2e --project=chromium --retries=0 "${specs[@]}"
+
+      - name: Upload nightly browser diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-browser-diagnostics
           path: |
             test-results/**/trace.zip
             test-results/**/test-failed-*.png

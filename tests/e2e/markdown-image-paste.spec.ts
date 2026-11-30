@@ -47,6 +47,7 @@ const dispatchPngFilePaste = async (editor: Locator) => {
 };
 
 test("converts a pasted Markdown image line in the main Web editor", async ({ page }) => {
+  test.setTimeout(60_000);
   const title = `Markdown image paste ${Date.now()}`;
   const memo = await createMemo(page, title);
   const source = "https://picui.ogmua.cn/s1/2026/08/12/6a7c64323d0a8.webp";
@@ -86,6 +87,8 @@ test("converts a pasted Markdown image line in the main Web editor", async ({ pa
     });
     await expect(imageNode).not.toHaveClass(/(?:is-selected|ProseMirror-selectednode)/);
 
+    // Ordinary Web autosave defers remote sync for 30s; explicitly sync before checking the API.
+    await page.keyboard.press("ControlOrMeta+s");
     await expect.poll(async () => {
       const response = await page.request.get(`/api/v1/memos/${memo.id}`);
       const body = await response.json() as { memo: { contentJson: unknown } };
@@ -160,7 +163,7 @@ test("shows a stable local preview while a pasted image is uploading", async ({ 
     await expect(placeholder).toBeVisible();
 
     releaseUpload();
-    const finalImage = editor.locator(".edgeever-image-node img");
+    const finalImage = editor.locator(".edgeever-image-node img:not([data-upload-preview])");
     await expect(finalImage).toBeVisible();
     await expect(placeholder).toHaveCount(0);
     expect((await finalImage.boundingBox())?.height ?? 0).toBeGreaterThan(1);
@@ -171,6 +174,7 @@ test("shows a stable local preview while a pasted image is uploading", async ({ 
 });
 
 test("keeps typing and consecutive uploads usable, including when final images load slowly", async ({ page }) => {
+  test.setTimeout(90_000);
   const memo = await createMemo(page, `Consecutive image uploads ${Date.now()}`);
   let releaseUploads = () => {};
   let releaseImages = () => {};
@@ -234,12 +238,12 @@ test("keeps typing and consecutive uploads usable, including when final images l
 
 for (const mimeType of ["image/svg+xml", "application/octet-stream"]) {
   test(`previews and persists a pasted SVG without rasterizing (${mimeType})`, async ({ page }) => {
+    test.setTimeout(60_000);
     const title = `SVG upload ${Date.now()}`;
     const memo = await createMemo(page, title);
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120"><style>rect{fill:#07130b}</style><rect width="240" height="120"/><text x="20" y="65" fill="white">SVG preview</text><script>window.svgExecuted=true</script></svg>';
     try {
       await page.goto("/");
-      await expect(page.locator(".ProseMirror[contenteditable='true']")).toBeEditable();
       await page.getByRole("button", { name: "全部笔记", exact: true }).click();
       await page.locator(`[data-memo-id="${memo.id}"]`).locator("button").first().click();
       const editor = page.locator(".ProseMirror[contenteditable='true']");
@@ -261,14 +265,16 @@ for (const mimeType of ["image/svg+xml", "application/octet-stream"]) {
       expect(await original.text()).toBe(svg);
       await test.info().attach("svg-preview", { body: await image.screenshot(), contentType: "image/png" });
       expect(original.headers()["content-security-policy"]).toContain("sandbox");
+      // Use the same explicit save-and-sync action as the editor's persistence tests.
+      await page.keyboard.press("ControlOrMeta+s");
       await expect.poll(async () => {
         const response = await page.request.get(`/api/v1/memos/${memo.id}`);
         return JSON.stringify((await response.json()).memo.contentJson);
-      }).toContain(resource.url);
+      }, { timeout: 20_000 }).toContain(resource.url);
       await page.reload();
-      await expect(page.locator(".ProseMirror[contenteditable='true']")).toBeEditable();
       await page.getByRole("button", { name: "全部笔记", exact: true }).click();
       await page.locator(`[data-memo-id="${memo.id}"]`).locator("button").first().click();
+      await expect(page.locator(".ProseMirror[contenteditable='true']")).toBeEditable();
       await expect(page.locator(`.ProseMirror img[src="${resource.url}"]`)).toBeVisible();
       // Opening the original as a document must not execute embedded scripts.
       const document = await page.context().newPage();

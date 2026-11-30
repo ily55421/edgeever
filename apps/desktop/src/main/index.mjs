@@ -17,6 +17,7 @@ import { uploadAttachmentSnapshot } from "./attachment-upload.mjs";
 import { resourceRequestHeaders } from "./resource-request.mjs";
 import { createResourceCacheWrites, createResourceProtocolHandler, createStagedResourceProtocolHandler } from "./resource-protocol.mjs";
 import { isSafeResourceId, resourceIdFromRequest } from "./resource-url.mjs";
+import { registerResourceIntegrityIpc } from "./resource-integrity.mjs";
 import { isSupportedAssociatedFile } from "./file-association.mjs";
 import { createWeChatShareController } from "./wechat-share-import.mjs";
 import {
@@ -2201,6 +2202,18 @@ const startApplication = async () => {
     }
   };
   const attachmentScope = () => JSON.stringify([configuredApiBaseUrl, activeAccountId, desktopSessionToken]);
+  registerResourceIntegrityIpc(ipcMain, {
+    authorize: authorizeAttachment,
+    getContext: () => {
+      const currentSidecar = sidecar;
+      return {
+        key: attachmentScope(),
+        cacheDirectory: resourceCacheDirectory(),
+        stagedDirectory: stagedResourceDirectory(),
+        getIntegrity: id => currentSidecar?.request("resource.integrity", { resourceId: id }),
+      };
+    },
+  });
   const requestAttachment = async (path, init, assertCurrent, progress) => {
     assertCurrent();
     const url = `${configuredApiBaseUrl}/api/v1${path}`;

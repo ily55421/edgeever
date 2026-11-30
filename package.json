@@ -1,6 +1,6 @@
 {
   "name": "edgeever",
-  "version": "2.34.1",
+  "version": "2.35.0",
   "packageManager": "bun@1.3.14",
   "private": true,
   "type": "module",
@@ -19,6 +19,8 @@
     "dev:ready": "bun scripts/local-dev.mjs ready local",
     "dev:doctor": "bun scripts/local-dev.mjs doctor",
     "test:local-dev": "bun test scripts/local-dev.test.mjs scripts/reset-local-demo.test.mjs",
+    "test:windows-offline-ci": "bun test scripts/windows-offline-ci.test.mjs scripts/browser-spec-ownership.test.mjs",
+    "verify:browser-spec-ownership": "bun scripts/browser-spec-ownership.mjs",
     "dev:api:local": "bun scripts/local-dev.mjs api local",
     "dev:demo": "bun scripts/local-dev.mjs start demo",
     "dev:demo:reset": "bun scripts/local-dev.mjs reset demo",
