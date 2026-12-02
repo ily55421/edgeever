@@ -41,6 +41,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ClipboardCopyNotice } from "./ClipboardCopyNotice";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { NotebookTreeItem } from "./NotebookTreeItem";
 import { api, getConfiguredDesktopApiBaseUrl } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -614,6 +616,19 @@ export const NotebookPane = ({
     onSelect(notebookId);
   }, [onSelect]);
 
+  const [idCopyNotice, setIdCopyNotice] = useState<{ id: string; status: "copied" | "error" } | null>(null);
+
+  const handleCopyNotebookId = async (id: string) => {
+    const copied = await copyTextToClipboard(id).catch(() => false);
+    setIdCopyNotice({ id, status: copied ? "copied" : "error" });
+  };
+
+  useEffect(() => {
+    if (!idCopyNotice) return;
+    const timer = window.setTimeout(() => setIdCopyNotice(null), idCopyNotice.status === "copied" ? 2200 : 3000);
+    return () => window.clearTimeout(timer);
+  }, [idCopyNotice]);
+
   const handleMoveNotebook = useCallback((notebookId: string, targetNotebookId: string, position: NotebookDropPosition) => {
     setNotebookSortMode("custom");
     onMoveNotebook(notebookId, targetNotebookId, position);
@@ -980,6 +995,7 @@ export const NotebookPane = ({
                   selectedNotebookId={selectedNotebookId}
                   onSelect={handleSelectNotebook}
                   onCreateNotebook={onCreateNotebook}
+                  onCopyNotebookId={handleCopyNotebookId}
                   onRenameNotebook={onRenameNotebook}
                   onImportMarkdown={onImportMarkdown}
                 onEditNotebookAppearance={onEditNotebookAppearance}
@@ -1141,6 +1157,11 @@ export const NotebookPane = ({
           </div>
         </div>
       </footer>
+      )}
+      {idCopyNotice && (
+        <ClipboardCopyNotice status={idCopyNotice.status}>
+          {t(idCopyNotice.status === "copied" ? "notebookTree.idCopied" : "notebookTree.idCopyFailed", { id: idCopyNotice.id })}
+        </ClipboardCopyNotice>
       )}
     </div>
   );

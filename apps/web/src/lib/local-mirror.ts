@@ -36,6 +36,7 @@ import { NotebookNotEmptyError, notebooksBlockedByPendingDeletes } from "@/lib/n
 import { isBrowserOffline } from "@/lib/network-status";
 import { parseTagsText } from "@/lib/utils";
 import { createClientUuid } from "@/lib/client-id";
+import { getLocalActionQueueId } from "@/lib/sync-queue";
 
 export type LocalMemoListParams = {
   notebookId?: string | null;
@@ -232,7 +233,8 @@ export const syncLocalMirror = (scope: string) => {
 const isLocalDatabaseTransactionActive = () => Dexie.currentTransaction?.db === localDb;
 
 export const listLocalNotebooks = async (scope: string): Promise<{ notebooks: Notebook[] }> => {
-  const [notebooks, aggregates] = await Promise.all([
+  const createKeyPrefix = getLocalActionQueueId(scope, "notebook.create", "");
+  const [notebooks, aggregates, pendingCreateKeys] = await Promise.all([
     localDb.notebooks.where("scope").equals(scope).toArray(),
     getOrLoadLocalListCache(`notebook-aggregates:${scope}`, async () => {
       const counts = new Map<string, { count: number; last: string | null }>();
@@ -245,7 +247,9 @@ export const listLocalNotebooks = async (scope: string): Promise<{ notebooks: No
       });
       return [...counts.entries()].map(([notebookId, value]) => [notebookId, value.count, value.last] as const);
     }, { bypassCache: isLocalDatabaseTransactionActive() }),
+    localDb.syncQueue.where(":id").startsWith(createKeyPrefix).primaryKeys(),
   ]);
+  const pendingCreateIds = new Set(pendingCreateKeys.map((key) => key.slice(createKeyPrefix.length)));
   const counts = new Map(aggregates.map(([notebookId, count, last]) => [notebookId, { count, last }]));
 
   return {
@@ -253,6 +257,7 @@ export const listLocalNotebooks = async (scope: string): Promise<{ notebooks: No
       .sort((left, right) => left.sortOrder - right.sortOrder || left.name.localeCompare(right.name))
       .map(({ scope: _scope, ...notebook }) => ({
         ...notebook,
+        pendingCreation: pendingCreateIds.has(notebook.id),
         memoCount: counts.get(notebook.id)?.count ?? 0,
         lastMemoUpdatedAt: counts.get(notebook.id)?.last ?? null,
       })),
