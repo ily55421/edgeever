@@ -2854,6 +2854,7 @@ export const es = {
     "title": "Gestor de archivos adjuntos",
     "fileCount": "{{count}} archivos",
     "imageCount": "{{count}} imágenes",
+    "showingRecentCount": "Mostrando los últimos {{count}}",
     "filters": {
       "all": "Todos",
       "image": "Imágenes",

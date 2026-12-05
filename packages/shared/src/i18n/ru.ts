@@ -2668,6 +2668,7 @@ export const ru = {
     title: "Менеджер вложений",
     fileCount: "Файлов: {{count}}",
     imageCount: "Изображений: {{count}}",
+    showingRecentCount: "Показаны последние: {{count}}",
     filters: {
       all: "Все",
       image: "Изображения",

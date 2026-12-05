@@ -2854,6 +2854,7 @@ export const de = {
     "title": "Anhang-Manager",
     "fileCount": "{{count}} Dateien",
     "imageCount": "{{count}} Bilder",
+    "showingRecentCount": "Neueste {{count}} angezeigt",
     "filters": {
       "all": "Alle",
       "image": "Bilder",

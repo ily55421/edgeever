@@ -2649,6 +2649,7 @@ export const enUS = {
     title: "Attachment manager",
     fileCount: "{{count}} files",
     imageCount: "{{count}} images",
+    showingRecentCount: "Showing latest {{count}}",
     filters: {
       all: "All",
       image: "Images",
