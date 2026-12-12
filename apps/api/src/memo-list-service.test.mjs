@@ -419,13 +419,13 @@ describe("memo list service", () => {
       sort: "updated-asc",
       cursor: updatedCursor,
     });
-    expect(database.calls[2].sql).toContain("m.updated_at > ? OR (m.updated_at = ? AND m.id > ?)");
+    expect(database.calls[1].sql).toContain("m.updated_at > ? OR (m.updated_at = ? AND m.id > ?)");
 
     await listMemos(database, {
       workspaceId: "ws_1",
       sort: "created-asc",
     });
-    expect(database.calls[4].sql).toContain("ORDER BY m.is_pinned DESC, m.created_at ASC, m.id ASC");
+    expect(database.calls[2].sql).toContain("ORDER BY m.is_pinned DESC, m.created_at ASC, m.id ASC");
 
     const createdCursor = Buffer.from(
       JSON.stringify({ sort: "created-asc", id: "m_1", pinned: 0, createdAt: "2026-01-01T00:00:00.000Z" }),
@@ -435,7 +435,7 @@ describe("memo list service", () => {
       sort: "created-asc",
       cursor: createdCursor,
     });
-    expect(database.calls[6].sql).toContain("m.created_at > ? OR (m.created_at = ? AND m.id > ?)");
+    expect(database.calls[3].sql).toContain("m.created_at > ? OR (m.created_at = ? AND m.id > ?)");
   });
 });
 
