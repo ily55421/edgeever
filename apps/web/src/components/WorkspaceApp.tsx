@@ -68,6 +68,8 @@ import {
   MAX_MEMO_LIST_WIDTH_PX,
   getEditorPaneWidths,
   DEFAULT_MEMO_LIST_WIDTH_PX,
+  clampMemoListWidth,
+  clampNotebookSidebarWidth,
   MIN_NOTEBOOK_SIDEBAR_WIDTH_PX,
   MAX_NOTEBOOK_SIDEBAR_WIDTH_PX,
   DEFAULT_NOTEBOOK_SIDEBAR_WIDTH_PX,
@@ -594,11 +596,12 @@ export const WorkspaceApp = ({
   }, []);
   const [isManualMemoSyncing, setIsManualMemoSyncing] = useState(false);
   const [isStandaloneRuntime] = useState(isStandaloneApp);
+  const [isResizingPane, setIsResizingPane] = useState(false);
+  const workspaceGridRef = useRef<HTMLElement | null>(null);
   const [pullToRefreshDistance, setPullToRefreshDistance] = useState(0);
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
   const isPullRefreshingRef = useRef(false);
   const skipNextHomeRouteSyncRef = useRef(false);
-
   const [mobileListActionsOpen, setMobileListActionsOpen] = useState(false);
   const [mobileMoveOpen, setMobileMoveOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
@@ -1222,6 +1225,8 @@ export const WorkspaceApp = ({
 
   const memoQuery = useQuery({
     networkMode: getDesktopQueryNetworkMode(),
+    // Show retained content immediately, but check for remote edits on return.
+    staleTime: 0,
     queryKey: detailMemoId ? memoDetailQueryKey(detailMemoId, memoView) : ["memo", detailMemoId, memoView],
     queryFn: () => repository.getMemo(detailMemoId as string, memoView === "trash"),
     enabled: Boolean(detailMemoId),
@@ -3049,22 +3054,41 @@ export const WorkspaceApp = ({
     event.currentTarget.focus({ preventScroll: true });
     const startX = event.clientX;
     const startWidth = editorPaneWidths.list;
+    let latestWidth = startWidth;
+    let rafId: number | null = null;
+
+    const applyPreviewWidth = () => {
+      rafId = null;
+      const clamped = clampMemoListWidth(Math.min(latestWidth, editorPaneWidths.maximum));
+      workspaceGridRef.current?.style.setProperty("--memo-list-width", `${clamped}px`);
+    };
 
     const handlePointerMove = (moveEvent: PointerEvent) => {
-      updateMemoListWidth(startWidth + moveEvent.clientX - startX);
+      latestWidth = startWidth + moveEvent.clientX - startX;
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(applyPreviewWidth);
+      }
     };
 
     const handlePointerUp = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
+      setIsResizingPane(false);
+      updateMemoListWidth(latestWidth);
     };
 
+    setIsResizingPane(true);
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
   };
 
   const handleNotebookSidebarResizePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -3076,26 +3100,45 @@ export const WorkspaceApp = ({
     event.currentTarget.focus({ preventScroll: true });
     const startX = event.clientX;
     const startWidth = rightView === "editor" ? editorPaneWidths.sidebar : notebookSidebarWidth;
+    let latestWidth = startWidth;
+    let rafId: number | null = null;
+
+    const applyPreviewWidth = () => {
+      rafId = null;
+      const clamped = clampNotebookSidebarWidth(latestWidth);
+      const effective = rightView === "editor"
+        ? getEditorPaneWidths(viewportWidth, clamped, memoListWidth).sidebar
+        : clamped;
+      workspaceGridRef.current?.style.setProperty("--notebook-sidebar-expanded-width", `${effective}px`);
+    };
 
     const handlePointerMove = (moveEvent: PointerEvent) => {
-      setNotebookSidebarWidth(startWidth + moveEvent.clientX - startX);
+      latestWidth = startWidth + moveEvent.clientX - startX;
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(applyPreviewWidth);
+      }
     };
 
     const handlePointerUp = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
       window.removeEventListener("pointercancel", handlePointerUp);
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
+      setIsResizingPane(false);
+      setNotebookSidebarWidth(latestWidth);
     };
 
+    setIsResizingPane(true);
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp);
     window.addEventListener("pointercancel", handlePointerUp);
   };
-
   const handleNotebookSidebarResizeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!isDesktopViewport() || desktopNotebookSidebarCollapsed) {
       return;
@@ -3228,6 +3271,8 @@ export const WorkspaceApp = ({
       )}
       <div className="min-w-0 flex-1">
         <main
+          ref={workspaceGridRef}
+          data-resizing={isResizingPane ? "true" : undefined}
           className={cn(
             "edgeever-workspace-grid grid h-[100dvh] min-h-0 grid-cols-[minmax(0,1fr)]",
             desktopFocusModeActive
@@ -3318,7 +3363,7 @@ export const WorkspaceApp = ({
             )}
             {!desktopNotebookSidebarCollapsed && (
               <div
-                className="absolute inset-y-0 right-0 z-20 hidden w-1.5 touch-none cursor-col-resize transition hover:bg-slate-300/70 focus-visible:bg-slate-400/80 focus-visible:outline-none lg:block"
+                className="edgeever-resizer-handle absolute inset-y-0 right-0 z-20 hidden w-2 touch-none cursor-col-resize transition-colors duration-150 hover:bg-emerald-500/12 focus-visible:bg-emerald-500/20 focus-visible:outline-none lg:block"
                 role="separator"
                 aria-orientation="vertical"
                 aria-valuemin={MIN_NOTEBOOK_SIDEBAR_WIDTH_PX}
@@ -3499,7 +3544,7 @@ export const WorkspaceApp = ({
               setDesktopActionsOpen={setDesktopActionsOpen}
             />
             <div
-              className="absolute inset-y-0 right-[-3px] z-20 hidden w-1.5 cursor-col-resize transition hover:bg-slate-300/70 focus-visible:bg-slate-400/80 focus-visible:outline-none lg:block"
+              className="edgeever-resizer-handle absolute inset-y-0 right-[-3px] z-20 hidden w-2 cursor-col-resize transition-colors duration-150 hover:bg-emerald-500/12 focus-visible:bg-emerald-500/20 focus-visible:outline-none lg:block"
               role="separator"
               aria-orientation="vertical"
               aria-valuemin={editorPaneWidths.minimum}

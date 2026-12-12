@@ -79,10 +79,10 @@ describe("desktop create-note wiring", () => {
   });
 
   test("reuses the TipTap view when switching memos and resets the document instead of remounting", () => {
-    expect(editorSource).toContain("resetEditorDocument");
-    expect(editorSource).toContain("switching notes now");
-    expect(editorSource).toContain("also reuses it and resets undo history via resetEditorDocument");
-    expect(editorSource).not.toContain("an actual memo switch still receives a fresh undo history.");
+    expect(editorSource).toContain("resetEditorDocument(currentEditor, immediateDraft.contentJson)");
+    const initialization = editorSource.match(/const editor = useEditor\(\{([\s\S]*?)\n  \}, \[([^\]]*)\]\);/);
+    expect(initialization?.[1]).toContain("...editorOptions");
+    expect(initialization?.[2]).toBe("");
   });
 
   test("prefetches memo detail when a list card is pressed", () => {

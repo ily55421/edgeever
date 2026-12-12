@@ -118,7 +118,7 @@ describe("optimistic Trash clearing cache", () => {
 });
 
 describe("idle memo detail eviction", () => {
-  test("drops cached memo bodies except the open note", () => {
+  test("drops cached memo bodies outside recent navigation", () => {
     const removed = [];
     const queryClient = {
       removeQueries({ predicate }) {
@@ -135,5 +135,61 @@ describe("idle memo detail eviction", () => {
 
     evictIdleMemoDetails(queryClient, "memo_open");
     expect(removed).toEqual([["memo", "memo_old", "notebook"]]);
+  });
+
+  test("keeps three recently visited notes and evicts the least recently used body", () => {
+    const queryClient = new QueryClient();
+    const open = (id) => {
+      if (!queryClient.getQueryData(["memo", id, "notebook"])) {
+        queryClient.setQueryData(["memo", id, "notebook"], { memo: memo(id, "nb-1") });
+      }
+      evictIdleMemoDetails(queryClient, id);
+    };
+    const cachedIds = () => queryClient.getQueryCache().findAll({ queryKey: ["memo"] })
+      .map((query) => query.queryKey[1]).sort();
+    const list = { pages: [] };
+    queryClient.setQueryData(["memos", "notebook"], list);
+    queryClient.setQueryData(["memo-link-search", "q"], list);
+
+    open("first");
+    open("second");
+    open("third");
+    expect(cachedIds()).toEqual(["first", "second", "third"]);
+    const first = queryClient.getQueryData(["memo", "first", "notebook"]);
+    open("first");
+    open("fourth");
+    expect(cachedIds()).toEqual(["first", "fourth", "third"]);
+    expect(queryClient.getQueryData(["memo", "first", "notebook"])).toBe(first);
+    expect(queryClient.getQueryData(["memos", "notebook"])).toBe(list);
+    expect(queryClient.getQueryData(["memo-link-search", "q"])).toBe(list);
+  });
+
+  test("clears retained bodies and navigation history when no note remains open", () => {
+    const queryClient = new QueryClient();
+    for (const id of ["first", "second"]) {
+      queryClient.setQueryData(["memo", id, "notebook"], { memo: memo(id, "nb-1") });
+      evictIdleMemoDetails(queryClient, id);
+    }
+    evictIdleMemoDetails(queryClient, null);
+    expect(queryClient.getQueryCache().findAll({ queryKey: ["memo"] })).toHaveLength(0);
+    queryClient.setQueryData(["memo", "first", "notebook"], { memo: memo("first", "nb-1") });
+    queryClient.setQueryData(["memo", "third", "notebook"], { memo: memo("third", "nb-1") });
+    evictIdleMemoDetails(queryClient, "third");
+    expect(queryClient.getQueryData(["memo", "first", "notebook"])).toBeUndefined();
+  });
+
+  test("isolates recency between query clients and preserves normal invalidation", async () => {
+    const firstClient = new QueryClient();
+    firstClient.setQueryData(["memo", "first", "notebook"], { memo: memo("first", "nb-1") });
+    evictIdleMemoDetails(firstClient, "first");
+    const secondClient = new QueryClient();
+    for (const id of ["first", "second"]) {
+      secondClient.setQueryData(["memo", id, "notebook"], { memo: memo(id, "nb-1") });
+    }
+    evictIdleMemoDetails(secondClient, "second");
+    expect(secondClient.getQueryData(["memo", "first", "notebook"])).toBeUndefined();
+    await firstClient.invalidateQueries({ queryKey: ["memo", "first"], refetchType: "none" });
+    expect(firstClient.getQueryState(["memo", "first", "notebook"]).isInvalidated).toBe(true);
+    expect(firstClient.getQueryData(["memo", "first", "notebook"])).toBeDefined();
   });
 });

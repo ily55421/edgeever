@@ -47,6 +47,7 @@ export const MemoEditorMetadataRow = ({
   const currentNotebookLabel = notebookOptions.find((notebook) => notebook.id === selectedNotebookId)?.name
     ?? t("editor.notebookFallback");
   const rowRef = useRef<HTMLDivElement>(null);
+  const intrinsicWidthsRef = useRef<{ key: string; widths: number[] } | null>(null);
   const [density, setDensity] = useState("full");
 
   useLayoutEffect(() => {
@@ -75,24 +76,32 @@ export const MemoEditorMetadataRow = ({
       const slotStyle = getComputedStyle(slot);
       const available = slot.clientWidth - parseFloat(slotStyle.paddingLeft)
         - parseFloat(slotStyle.paddingRight) - (parseFloat(slotStyle.columnGap) || 0);
-      // Measure an inert copy at intrinsic width, independent of the current
-      // collapsed state, so expanding the pane always restores text.
-      const probe = row.cloneNode(true) as HTMLDivElement;
-      probe.inert = true;
-      probe.setAttribute("aria-hidden", "true");
-      probe.removeAttribute("id");
-      probe.querySelectorAll("[id]").forEach((element) => element.removeAttribute("id"));
-      probe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;width:max-content;max-width:none;min-width:0;left:0;top:0";
-      slot.appendChild(probe);
-      let next = "compact";
-      for (const candidate of ["full", "tags", "compact"]) {
-        probe.dataset.metadataDensity = candidate;
-        if (leadingControlsWidth + titleWidth + probe.getBoundingClientRect().width <= available) {
-          next = candidate;
-          break;
-        }
+      const candidates = ["full", "tags", "compact"];
+      // A title change does not change the metadata's intrinsic widths.
+      // Include the small row's markup to account for trailing actions too.
+      const key = `${window.innerWidth}:${document.fonts.status}:${style.font}:${row.innerHTML}`;
+      let widths = intrinsicWidthsRef.current?.key === key ? intrinsicWidthsRef.current.widths : null;
+      if (!widths) {
+        // Batch candidate writes before reads to avoid a layout per density.
+        const fragment = document.createDocumentFragment();
+        const probes = candidates.map((candidate) => {
+          const probe = row.cloneNode(true) as HTMLDivElement;
+          probe.inert = true;
+          probe.setAttribute("aria-hidden", "true");
+          probe.removeAttribute("id");
+          probe.querySelectorAll("[id]").forEach((element) => element.removeAttribute("id"));
+          probe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;contain:layout style;width:max-content;max-width:none;min-width:0;left:0;top:0";
+          probe.dataset.metadataDensity = candidate;
+          fragment.appendChild(probe);
+          return probe;
+        });
+        slot.appendChild(fragment);
+        widths = probes.map((probe) => probe.getBoundingClientRect().width);
+        probes.forEach((probe) => probe.remove());
+        intrinsicWidthsRef.current = { key, widths };
       }
-      probe.remove();
+      const next = candidates.find((_, index) => leadingControlsWidth + titleWidth + widths[index]! <= available)
+        ?? "compact";
       setDensity(next);
     };
     const schedule = () => {

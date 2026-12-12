@@ -1,11 +1,37 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
+  createEditorMarkdownReader,
   resetEditorDocument,
   handleResourceFileDrop,
   shouldInsertDroppedResourceFiles,
   shouldRetryCreatedMemoFocus,
 } from "./editor-pane-helpers.ts";
+
+describe("editor Markdown projection", () => {
+  test("reuses unchanged documents and refreshes after edits, note switches and undo", () => {
+    const first = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "First note" }] }] };
+    const edited = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "First note edited" }] }] };
+    const second = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Second note" }] }] };
+    let reads = 0;
+    const editor = {
+      state: { doc: first, selection: {} },
+      getJSON: () => { reads += 1; return editor.state.doc; },
+    };
+    const read = createEditorMarkdownReader();
+    expect(read(editor)).toBe("First note");
+    editor.state = { ...editor.state, selection: {} };
+    expect(read(editor)).toBe("First note");
+    expect(reads).toBe(1);
+    editor.state.doc = edited;
+    expect(read(editor)).toBe("First note edited");
+    editor.state.doc = second;
+    expect(read(editor)).toBe("Second note");
+    editor.state.doc = first;
+    expect(read(editor)).toBe("First note");
+    expect(reads).toBe(4);
+  });
+});
 
 describe("created memo focus retry", () => {
   test("keeps retrying until the editor is hydrated, editable, and focused", () => {

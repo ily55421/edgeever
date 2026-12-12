@@ -673,7 +673,18 @@ html[data-edgeever-extension-theme] kbd {
 .edgeever-workspace-sidebar {
   border-color: var(--workspace-divider);
   background: var(--workspace-sidebar);
-  box-shadow: inset -1px 0 0 rgb(255 255 255 / 0.45);
+  box-shadow: inset -1px 0 0 rgb(255 255 255 / 0.52);
+  contain: layout style;
+}
+
+.edgeever-workspace-sidebar::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 160px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.42) 0%, transparent 100%);
 }
 
 /* 保持展开内容宽度稳定，避免折叠时文字反复重排。 */
@@ -681,9 +692,10 @@ html[data-edgeever-extension-theme] kbd {
   opacity: 1;
   transform: translateX(0);
   visibility: visible;
+  will-change: transform, opacity;
   transition:
-    opacity 160ms ease-out,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1) 40ms,
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
     visibility 0s;
 }
 
@@ -692,45 +704,60 @@ html[data-edgeever-extension-theme] kbd {
   inset: 0;
   pointer-events: none;
   opacity: 0;
-  transform: translateX(-8px);
+  transform: translateX(-10px);
   visibility: hidden;
   transition:
-    opacity 100ms ease-in,
+    opacity 110ms ease-in,
     transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s linear 100ms;
+    visibility 0s linear 110ms;
 }
 
+/* 收起态 Rail 固定在左侧 3.5rem 轨道内，避免栅格缩窄过程中图标横向漂移。 */
 .edgeever-sidebar-rail-enter {
-  animation: edgeever-sidebar-rail-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 3.5rem;
+  z-index: 10;
+  animation: edgeever-sidebar-rail-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) 45ms both;
 }
 
 @keyframes edgeever-sidebar-rail-enter {
-  from { opacity: 0; transform: translateX(-4px); }
-  to { opacity: 1; transform: translateX(0); }
+  from { opacity: 0; transform: translateX(-6px) scale(0.96); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+.edgeever-sidebar-footer-enter {
+  animation: edgeever-sidebar-footer-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) 50ms both;
+}
+
+@keyframes edgeever-sidebar-footer-enter {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .edgeever-create-memo-split {
   container-type: inline-size;
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.98), rgb(250 251 252 / 0.92));
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.98), rgb(248 250 252 / 0.94));
   box-shadow:
-    0 1px 2px rgb(15 23 42 / 0.04),
-    0 4px 12px rgb(15 23 42 / 0.05),
-    inset 0 1px 0 rgb(255 255 255 / 0.9);
+    0 1px 2px rgb(15 23 42 / 0.045),
+    0 6px 16px -4px rgb(15 23 42 / 0.06),
+    inset 0 1px 0 rgb(255 255 255 / 0.95);
 }
 
 .edgeever-create-memo-split:hover {
-  border-color: color-mix(in srgb, var(--brand-green) 28%, var(--workspace-divider));
+  border-color: color-mix(in srgb, var(--brand-green) 34%, var(--workspace-divider));
   box-shadow:
-    0 2px 6px rgb(var(--brand-green-rgb) / 0.1),
-    0 8px 20px rgb(15 23 42 / 0.07),
-    inset 0 1px 0 rgb(255 255 255 / 0.95);
+    0 2px 6px rgb(var(--brand-green-rgb) / 0.12),
+    0 10px 22px -6px rgb(15 23 42 / 0.09),
+    inset 0 1px 0 rgb(255 255 255 / 0.98);
 }
 
 .edgeever-create-memo-icon {
   background-image: linear-gradient(135deg, #2ee08c, #12b874);
   box-shadow:
-    0 3px 8px rgb(var(--brand-green-rgb) / 0.28),
-    inset 0 1px 0 rgb(255 255 255 / 0.35);
+    0 3px 8px rgb(var(--brand-green-rgb) / 0.3),
+    inset 0 1px 0 rgb(255 255 255 / 0.38);
 }
 
 .edgeever-create-memo-split__more-label {
@@ -746,12 +773,14 @@ html[data-edgeever-extension-theme] kbd {
 .edgeever-workspace-memo-list {
   border-color: var(--workspace-divider);
   background: var(--workspace-memo-list);
-  box-shadow: inset -1px 0 0 rgb(255 255 255 / 0.6);
+  box-shadow: inset -1px 0 0 rgb(255 255 255 / 0.65);
+  contain: layout style;
 }
 
 .edgeever-workspace-editor {
   background: var(--workspace-editor);
-  box-shadow: -8px 0 24px -18px rgb(15 23 42 / 0.08);
+  box-shadow: -8px 0 28px -18px rgb(15 23 42 / 0.1);
+  contain: layout style;
 }
 .edgeever-editor-metadata-icon {
   display: none;
@@ -824,25 +853,26 @@ html[data-edgeever-extension-theme] kbd {
 .edgeever-workspace-sidebar-footer {
   background: var(--workspace-sidebar);
 }
-
 .edgeever-workspace-selection {
   background: var(--workspace-selection);
   box-shadow:
-    inset 0 0 0 1px rgb(var(--brand-green-rgb) / 0.12),
-    inset 0 1px 0 rgb(255 255 255 / 0.55),
-    0 1px 2px rgb(15 23 42 / 0.05);
+    inset 0 0 0 1px rgb(var(--brand-green-rgb) / 0.14),
+    inset 0 1px 0 rgb(255 255 255 / 0.65),
+    0 1px 3px rgb(15 23 42 / 0.05);
 }
 
 .edgeever-nav-tray {
-  background: rgb(252 253 254 / 0.92);
-  border: 1px solid rgb(var(--slate-900-rgb) / 0.09);
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.94), rgb(248 250 252 / 0.88));
+  border: 1px solid rgb(var(--slate-900-rgb) / 0.08);
   box-shadow:
-    0 1px 2px rgb(15 23 42 / 0.05),
-    inset 0 1px 0 rgb(255 255 255 / 0.9);
+    0 1px 2px rgb(15 23 42 / 0.04),
+    0 4px 10px -4px rgb(15 23 42 / 0.05),
+    inset 0 1px 0 rgb(255 255 255 / 0.92);
+  backdrop-filter: blur(8px);
 }
 
-/* CSS-only reveal for expanded notebook branches: no JS measurement, so
- * expanding a tree stays off the layout-animation path. */
+/* CSS-only reveal & accordion for expanded notebook branches: no JS measurement,
+ * so expanding/collapsing a tree stays smooth and off the layout-animation path. */
 .edgeever-tree-reveal {
   animation: edgeever-tree-reveal 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -852,13 +882,72 @@ html[data-edgeever-extension-theme] kbd {
   to { opacity: 1; transform: translateY(0); }
 }
 
+.edgeever-tree-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 150ms ease-out;
+}
+
+.edgeever-tree-accordion[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.edgeever-tree-accordion__inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.edgeever-tree-accordion[data-open="true"] > .edgeever-tree-accordion__inner {
+  overflow: visible;
+}
+
 .edgeever-memo-card-active {
   background: linear-gradient(180deg, color-mix(in srgb, var(--workspace-selection) 72%, white), var(--workspace-selection)) !important;
-  border-color: color-mix(in srgb, var(--brand-green) 28%, var(--workspace-divider)) !important;
+  border-color: color-mix(in srgb, var(--brand-green) 32%, var(--workspace-divider)) !important;
   box-shadow:
-    0 1px 3px rgb(15 23 42 / 0.06),
-    0 6px 16px -6px rgb(15 23 42 / 0.08),
+    0 2px 5px rgb(15 23 42 / 0.06),
+    0 8px 18px -6px rgb(var(--brand-green-rgb) / 0.14),
     inset 0 1px 0 rgb(255 255 255 / 0.95);
+}
+
+.edgeever-resizer-handle::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: 2.5rem;
+  border-radius: 9999px;
+  background: var(--brand-green);
+  opacity: 0;
+  transform: translate(-50%, -50%) scaleY(0.6);
+  transition: opacity 150ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.edgeever-resizer-handle:hover::after,
+.edgeever-resizer-handle:focus-visible::after {
+  opacity: 0.72;
+  transform: translate(-50%, -50%) scaleY(1);
+}
+
+.edgeever-skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgb(var(--slate-200-rgb) / 0.45) 0%,
+    rgb(var(--slate-100-rgb) / 0.85) 50%,
+    rgb(var(--slate-200-rgb) / 0.45) 100%
+  );
+  background-size: 200% 100%;
+  animation: edgeever-skeleton-sweep 1.35s ease-in-out infinite;
+}
+
+@keyframes edgeever-skeleton-sweep {
+  0% { background-position: 180% 0; }
+  100% { background-position: -180% 0; }
 }
 .edgeever-memo-divider {
   border-bottom-color: var(--workspace-memo-divider) !important;
@@ -933,6 +1022,10 @@ html[data-edgeever-extension-theme] .edgeever-memo-divider {
   background: var(--workspace-sidebar);
 }
 
+:root.dark .edgeever-workspace-sidebar::before {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.035) 0%, transparent 100%);
+}
+
 :root.dark .edgeever-workspace-memo-list {
   background: var(--workspace-memo-list);
 }
@@ -957,43 +1050,54 @@ html[data-edgeever-extension-theme] .edgeever-memo-divider {
 
 :root.dark .edgeever-workspace-sidebar,
 :root.dark .edgeever-workspace-memo-list {
-  box-shadow: inset -1px 0 0 rgb(255 255 255 / 0.04);
+  box-shadow: inset -1px 0 0 rgb(255 255 255 / 0.045);
 }
 
 :root.dark .edgeever-workspace-editor {
-  box-shadow: -8px 0 24px -18px rgb(0 0 0 / 0.45);
+  box-shadow: -8px 0 28px -18px rgb(0 0 0 / 0.5);
 }
 
 :root.dark .edgeever-workspace-selection {
   box-shadow:
-    inset 0 0 0 1px rgb(var(--brand-green-rgb) / 0.16),
-    inset 0 1px 0 rgb(255 255 255 / 0.06),
-    0 1px 3px rgb(0 0 0 / 0.28);
+    inset 0 0 0 1px rgb(var(--brand-green-rgb) / 0.2),
+    inset 0 1px 0 rgb(255 255 255 / 0.07),
+    0 2px 5px rgb(0 0 0 / 0.3);
 }
 
 :root.dark .edgeever-create-memo-split {
-  background: linear-gradient(180deg, rgb(42 44 48 / 0.96), rgb(34 36 39 / 0.94));
+  background: linear-gradient(180deg, rgb(44 46 51 / 0.96), rgb(34 36 40 / 0.94));
   box-shadow:
-    0 1px 2px rgb(0 0 0 / 0.28),
-    0 6px 16px rgb(0 0 0 / 0.24),
-    inset 0 1px 0 rgb(255 255 255 / 0.06);
+    0 1px 2px rgb(0 0 0 / 0.3),
+    0 8px 18px rgb(0 0 0 / 0.25),
+    inset 0 1px 0 rgb(255 255 255 / 0.07);
 }
 
 :root.dark .edgeever-nav-tray {
-  background: rgb(255 255 255 / 0.06);
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.075), rgb(255 255 255 / 0.045));
   border-color: rgb(255 255 255 / 0.1);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
-}
-
-:root.dark .edgeever-memo-card-active {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--workspace-selection) 84%, #39443e), var(--workspace-selection)) !important;
-  border-color: color-mix(in srgb, var(--brand-green) 34%, var(--workspace-divider)) !important;
   box-shadow:
-    0 1px 3px rgb(0 0 0 / 0.3),
-    0 8px 18px -6px rgb(0 0 0 / 0.35),
+    0 2px 6px rgb(0 0 0 / 0.18),
     inset 0 1px 0 rgb(255 255 255 / 0.06);
 }
 
+:root.dark .edgeever-memo-card-active {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--workspace-selection) 86%, #3c4942), var(--workspace-selection)) !important;
+  border-color: color-mix(in srgb, var(--brand-green) 36%, var(--workspace-divider)) !important;
+  box-shadow:
+    0 2px 4px rgb(0 0 0 / 0.32),
+    0 10px 22px -6px rgb(0 0 0 / 0.38),
+    inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+
+:root.dark .edgeever-skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgb(255 255 255 / 0.04) 0%,
+    rgb(255 255 255 / 0.09) 50%,
+    rgb(255 255 255 / 0.04) 100%
+  );
+  background-size: 200% 100%;
+}
 /* X6 ships blue/orange interaction chrome. Keep the engine behavior while
  * making selection and keyboard focus belong to EdgeEver's visual system. */
 .edgeever-diagram-canvas:focus-visible {

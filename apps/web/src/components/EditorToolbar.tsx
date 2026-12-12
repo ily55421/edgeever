@@ -75,13 +75,13 @@ const EditorToolbarButton = ({
     <TooltipTrigger asChild>
       <button
         className={cn(
-          "flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-500 transition disabled:pointer-events-none disabled:opacity-40",
+          "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.95] disabled:pointer-events-none disabled:opacity-40",
           active
-            ? "bg-slate-200/80 text-slate-900"
-            : "bg-transparent hover:bg-slate-100 hover:text-slate-800"
+            ? "bg-card text-slate-950 shadow-xs ring-1 ring-slate-200/90"
+            : "bg-transparent hover:bg-slate-100/90 hover:text-slate-900"
         )}
-        type="button"
         aria-label={title}
+        type="button"
         aria-pressed={active || undefined}
         disabled={disabled}
         onMouseDown={(event) => event.preventDefault()}

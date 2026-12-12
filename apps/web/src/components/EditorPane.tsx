@@ -3,7 +3,8 @@ import { AI_ASSISTANT_LAUNCHER_POSITION } from "@/lib/ai-assistant-launcher";
 import { editorClipboardTextSerializer } from "@/lib/editor-clipboard";
 import { useRef, useState, useEffect, useLayoutEffect, useCallback, useMemo, lazy, Suspense, type CSSProperties, type FocusEvent as ReactFocusEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
-import { useEditor, EditorContent, type Editor } from "@tiptap/react";
+import { useEditor, EditorContent, type Editor, type UseEditorOptions } from "@tiptap/react";
+import { useEditorDocumentTransition } from "./editor/useEditorDocumentTransition";
 import { BubbleMenu } from "@tiptap/react/menus";
 import Placeholder from "@tiptap/extension-placeholder";
 import { useTranslation } from "react-i18next";
@@ -36,6 +37,8 @@ import {
   LockOpen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BrandLogo } from "@/components/BrandLogo";
+import { emptyStateEnterMotion } from "@/lib/motion";
 import { EditorTableContextMenu } from "@/components/EditorTableContextMenu";
 import { ClipboardCopyNotice } from "@/components/ClipboardCopyNotice";
 import { WeChatCopyProgress } from "@/components/WeChatCopyProgress";
@@ -329,6 +332,7 @@ import {
 import { insertTranscriptAfterAttachment, removeAttachmentAt, renameAttachmentAt } from "./editor/attachment-editor-range";
 import { AttachmentTranscriptContext, type AttachmentTranscript, type AttachmentTranscriptContextValue } from "./editor/AttachmentTranscriptContext";
 import {
+  createEditorMarkdownReader,
   createLocalEditSession,
   focusMobilePlainTextElement,
   getEditorNavigableLinkFromEventTarget,
@@ -912,6 +916,7 @@ const RichEditorPane = ({
     hydratedEditorMemoId,
     memo?.id ?? null,
   );
+  useEditorDocumentTransition(editorScrollContainerRef, editorInstanceMemoKey, editorIsHydratedForCurrentMemo);
   /** Last content source applied to the editor — used to skip redundant setContent. */
   const appliedEditorSourceKeyRef = useRef<string | null>(null);
   const editingMemoIdRef = useRef<string | null>(memo?.id ?? null);
@@ -1379,7 +1384,12 @@ const RichEditorPane = ({
 
   const pluginEmbedExtension = useMemo(() => createPluginEmbedExtension(pluginHost), [pluginHost]);
   const inlineFieldExtension = useMemo(() => createInlineFieldExtension(i18n.getFixedT(i18n.language)), [i18n, i18n.language]);
-  const editor = useEditor({
+  const [initialEditorContent] = useState(() => memo
+    ? resolveMemoContentDoc(memo.contentJson, memo.contentMarkdown)
+    : { type: "doc", content: [{ type: "paragraph" }] });
+  // TipTap calls view.updateState whenever its options change. Keep the
+  // configuration stable across metadata, toolbar, and hydration renders.
+  const editorOptions = useMemo<UseEditorOptions>(() => ({
     extensions: [
       ...createEdgeEverDocumentExtensions({
         mathematics: mathematicsExtensionsRef.current,
@@ -1409,13 +1419,10 @@ const RichEditorPane = ({
           ? t("editor.placeholder")
           : t("editor.placeholderCommands"),
       }),
-      slashCommandExtensionRef.current,
-      noteLinkSuggestionExtensionRef.current,
+      slashCommandExtensionRef.current!,
+      noteLinkSuggestionExtensionRef.current!,
     ],
-    content: memo
-      ? resolveMemoContentDoc(memo.contentJson, memo.contentMarkdown)
-      : { type: "doc", content: [{ type: "paragraph" }] },
-    editable: Boolean(memo && !effectiveReadOnly && editorIsHydratedForCurrentMemo),
+    content: initialEditorContent,
     editorProps: {
       clipboardTextSerializer: editorClipboardTextSerializer,
       attributes: {
@@ -1561,11 +1568,13 @@ const RichEditorPane = ({
       },
       handleDrop: (view, event) => handleResourceFileDrop(view, event, insertResourceFiles),
     },
-  }, [
-    // Keep one TipTap view for the pane lifetime. A newly created memo already
-    // reuses this instance across local→durable id remaps; switching notes now
-    // also reuses it and resets undo history via resetEditorDocument.
-  ]);
+  }), [createOfflineImageOptions, initialEditorContent, inlineFieldExtension, insertResourceFiles, onOpenMemo, pluginEmbedExtension, spellcheckEnabled, t]);
+  // Keep one view across note switches and local→durable id remaps;
+  // resetEditorDocument isolates each note's undo history.
+  const editor = useEditor({
+    ...editorOptions,
+    editable: Boolean(memo && !effectiveReadOnly && editorIsHydratedForCurrentMemo),
+  }, []);
 
   const {
     clearMarkdownSnapshot,
@@ -2338,13 +2347,14 @@ const RichEditorPane = ({
     markDirtyStatus();
   }, [markDirtyStatus]);
 
+  const [readEditorMarkdown] = useState(createEditorMarkdownReader);
   const getCurrentMarkdownForAi = useCallback(() => {
     if (useMobilePlainTextEditor) return getMobilePlainTextValue();
     if (useMarkdownSourceEditor) return markdownSource;
     return isEditorReady(editor)
-      ? docToMarkdown(editor.getJSON() as TiptapDoc)
+      ? readEditorMarkdown(editor)
       : memoRef.current?.contentMarkdown ?? "";
-  }, [editor, getMobilePlainTextValue, markdownSource, useMarkdownSourceEditor, useMobilePlainTextEditor]);
+  }, [editor, getMobilePlainTextValue, markdownSource, readEditorMarkdown, useMarkdownSourceEditor, useMobilePlainTextEditor]);
 
   const openAiAssistant = useCallback(() => {
     if (effectiveReadOnly) return;
@@ -2628,7 +2638,7 @@ const RichEditorPane = ({
       ?? (memo ? resolveMemoContentDoc(memo.contentJson, memo.contentMarkdown) : null);
 
     return countMemoCharacters(contentJson);
-  }, [dirtyVersion, editorContentVersion, getCurrentContentJson, markdownSource, memo, useMarkdownSourceEditor, useMobilePlainTextEditor]);
+  }, [dirtyVersion, editorContentVersion, getCurrentContentJson, hydratedEditorMemoId, markdownSource, memo, useMarkdownSourceEditor, useMobilePlainTextEditor]);
 
   const currentSnapshot = useCallback(() => {
     const contentJson = getCurrentContentJson();
@@ -2997,15 +3007,18 @@ const RichEditorPane = ({
 
   useEffect(() => {
     if (isEditorReady(editor)) {
-      editor.setEditable(Boolean(
+      const editable = Boolean(
         memo
         && !effectiveReadOnly
         && isEditorInstanceHydratedForMemo(
           editorInstanceMemoIdentityRef.current,
-          hydratedEditorMemoId,
+          // The hydration effect above already updated this ref. React state
+          // still belongs to the previous render during a cached note switch.
+          hydratedMemoIdRef.current,
           memo.id,
         )
-      ));
+      );
+      if (editor.isEditable !== editable) editor.setEditable(editable);
     }
   }, [editor, effectiveReadOnly, hydratedEditorMemoId, memo]);
 
@@ -4049,7 +4062,7 @@ const RichEditorPane = ({
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [characterCount, hasUnsavedChanges, headerStatusCluster, headerTitleSlot, saveState]);
+  }, [headerStatusCluster, headerTitleSlot]);
 
   if (isSelectionMode) {
     return (
@@ -4064,7 +4077,19 @@ const RichEditorPane = ({
       <div className="flex h-full min-w-0 flex-col bg-transparent">
         <EmptyEditorHeader />
         {selectionActionBar}
-        <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-slate-500">{t("editor.loading")}</div>
+        <div className="mx-auto flex w-full max-w-[720px] flex-1 flex-col gap-5 px-10 py-12" aria-label={t("editor.loading")}>
+          <div className="edgeever-skeleton-shimmer h-8 w-2/5 rounded-lg" />
+          <div className="flex gap-2">
+            <div className="edgeever-skeleton-shimmer h-5 w-20 rounded-md" />
+            <div className="edgeever-skeleton-shimmer h-5 w-16 rounded-md" />
+          </div>
+          <div className="mt-4 space-y-3">
+            <div className="edgeever-skeleton-shimmer h-3.5 w-full rounded-full" />
+            <div className="edgeever-skeleton-shimmer h-3.5 w-11/12 rounded-full" />
+            <div className="edgeever-skeleton-shimmer h-3.5 w-4/5 rounded-full" />
+            <div className="edgeever-skeleton-shimmer h-3.5 w-3/5 rounded-full" />
+          </div>
+        </div>
       </div>
     );
   }
@@ -4075,10 +4100,21 @@ const RichEditorPane = ({
         <EmptyEditorHeader />
         {selectionActionBar}
         <div className="flex min-h-0 flex-1 items-center justify-center px-8 text-center">
-          <div>
-            <Sparkles className="mx-auto mb-3 h-8 w-8 text-slate-300 animate-pulse" />
-            <div className="text-sm font-medium text-slate-400">{t("editor.emptySelection")}</div>
-          </div>
+          <m.div
+            {...emptyStateEnterMotion}
+            className="max-w-xs rounded-2xl border border-[var(--workspace-divider)]/75 bg-card/50 px-8 py-8 shadow-[0_6px_28px_-12px_rgba(15,23,42,0.08)]"
+          >
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--workspace-divider)]/80 bg-[var(--workspace-memo-list)] shadow-xs">
+              <BrandLogo size={34} className="rounded-lg shadow-[0_4px_12px_rgb(var(--brand-green-rgb)/0.25)]" />
+            </div>
+            <div className="text-sm font-semibold tracking-tight text-slate-800">{t("editor.emptySelection")}</div>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-[11px] text-slate-400">
+              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--workspace-divider)] bg-card/80 px-2 py-0.5 font-mono">
+                {typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform) ? "⌘K" : "Ctrl+K"}
+              </span>
+              <span>{t("quickSwitcher.title")}</span>
+            </div>
+          </m.div>
         </div>
       </div>
     );

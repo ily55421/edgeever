@@ -82,7 +82,7 @@ import type {
   MemoWeChatCopyResult,
   NotebookMoveOption,
 } from "@/lib/app-helpers";
-import { contentEnterMotion, paneEnterMotion } from "@/lib/motion";
+import { contentEnterMotion, emptyStateEnterMotion, paneEnterMotion, paneHeaderSettleMotion } from "@/lib/motion";
 import { api } from "@/lib/api";
 import { isLocalMemoId } from "@/lib/local-mirror";
 import { copyTextToClipboard } from "@/lib/clipboard";
@@ -1064,7 +1064,7 @@ export const MemoListPane = ({
           </div>
         </div>
       )}
-      <header className="border-b border-slate-200 bg-slate-50 px-4 pb-2 pt-[max(0.375rem,env(safe-area-inset-bottom))] lg:bg-transparent lg:py-3 lg:pt-3">
+      <header className="border-b border-[var(--workspace-divider)] bg-slate-50 px-4 pb-2.5 pt-[max(0.375rem,env(safe-area-inset-bottom))] lg:bg-transparent lg:py-3 lg:pt-3">
         {selectionMode ? (
           <div className="mb-3 flex h-10 min-w-0 items-center gap-3 lg:hidden">
             <button
@@ -1194,38 +1194,57 @@ export const MemoListPane = ({
           </div>
         )}
 
-        <div className="mb-3 hidden min-w-0 lg:flex items-start gap-1">
-          {(view === "trash" || selectedTag) && (
-            <Button
-              className="-ml-2 mt-0.5 shrink-0"
-              size="icon"
-              variant="ghost"
-              title={t("notebookPane.backToList")}
-              aria-label={t("notebookPane.backToList")}
-              onClick={view === "trash" ? onBackFromTrash : onClearTag}
+        <div className="mb-3 hidden min-w-0 items-center justify-between gap-2 lg:flex">
+          <div className="flex min-w-0 flex-1 items-start gap-1">
+            {(view === "trash" || selectedTag) && (
+              <Button
+                className="-ml-2 mt-0.5 shrink-0"
+                size="icon"
+                variant="ghost"
+                title={t("notebookPane.backToList")}
+                aria-label={t("notebookPane.backToList")}
+                onClick={view === "trash" ? onBackFromTrash : onClearTag}
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+            )}
+            <m.div
+              key={`${view}:${notebook?.id ?? "all"}:${selectedTag ?? ""}`}
+              className="min-w-0 flex-1"
+              {...paneHeaderSettleMotion}
             >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-          )}
-          <div className="min-w-0">
-            <div className={`truncate ${WORKSPACE_PAGE_TITLE_CLASSNAME}`}>{listTitle}</div>
-            <div className="mt-0.5 truncate text-xs text-slate-500">
-              {listContextLabel} · {listCountLabel}
-            </div>
+              <div className={`truncate tracking-[-0.015em] ${WORKSPACE_PAGE_TITLE_CLASSNAME}`}>{listTitle}</div>
+              <div className="mt-0.5 flex items-center gap-1.5 truncate text-[11.5px] font-medium text-slate-500">
+                <span className="truncate">{listContextLabel}</span>
+                <span aria-hidden="true" className="h-[3px] w-[3px] shrink-0 rounded-full bg-slate-400/80" />
+                <span className="shrink-0 tabular-nums">{listCountLabel}</span>
+              </div>
+            </m.div>
           </div>
+          <IconTooltip label={listDensity === "compact" ? t("memoList.previewList") : t("memoList.compactList")}>
+            <Button
+              className="h-7 w-7 shrink-0 rounded-lg border border-transparent text-slate-500 hover:border-[var(--workspace-divider)] hover:bg-card/85 hover:text-slate-900 hover:shadow-xs"
+              size="icon-sm"
+              variant="ghost"
+              aria-label={listDensity === "compact" ? t("memoList.previewList") : t("memoList.compactList")}
+              onClick={() => handleListDensityChange(listDensity === "compact" ? "preview" : "compact")}
+            >
+              {listDensity === "compact" ? <LayoutList className="h-3.5 w-3.5" /> : <List className="h-3.5 w-3.5" />}
+            </Button>
+          </IconTooltip>
         </div>
-
         <div className={cn("items-center gap-2", mobileSearchActive ? "hidden lg:flex" : "flex")}>
           <div
             className={cn(
-              "flex h-mobile-control min-w-0 flex-1 items-center gap-2 rounded-full border px-3 text-sm text-slate-500 transition-colors lg:rounded-md",
+              "flex h-mobile-control min-w-0 flex-1 items-center gap-2 rounded-full border px-3 text-sm text-slate-500 transition-[background-color,border-color,box-shadow] duration-150 lg:rounded-lg",
               searchActive
-                ? "bg-[color-mix(in_srgb,var(--workspace-sidebar)_78%,var(--workspace-memo-list))] text-slate-700"
-                : "bg-[color-mix(in_srgb,var(--workspace-sidebar)_62%,var(--workspace-memo-list))] hover:bg-[color-mix(in_srgb,var(--workspace-sidebar)_72%,var(--workspace-memo-list))]",
-              searchFocused || searchActive ? "border-[var(--workspace-divider)]" : "border-transparent"
+                ? "border-emerald-500/40 bg-card text-slate-800 shadow-xs ring-2 ring-emerald-500/10"
+                : searchFocused
+                  ? "border-emerald-500/45 bg-card text-slate-800 shadow-xs ring-2 ring-emerald-500/10"
+                  : "border-transparent bg-[color-mix(in_srgb,var(--workspace-sidebar)_58%,var(--workspace-memo-list))] hover:border-[var(--workspace-divider)] hover:bg-card/80"
             )}
           >
-            <Search className="h-4 w-4 shrink-0" />
+            <Search className={cn("h-4 w-4 shrink-0 transition-colors", (searchFocused || searchActive) ? "text-emerald-600" : "text-slate-400")} />
             <input
               ref={searchInputRef}
               type="text"
@@ -1248,7 +1267,7 @@ export const MemoListPane = ({
               className="min-w-0 flex-1 bg-transparent text-slate-900 outline-none placeholder:text-slate-400"
               placeholder={t("memoList.searchPlaceholder")}
             />
-            {search && (
+            {search ? (
               <button
                 className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-card hover:text-slate-700"
                 type="button"
@@ -1259,12 +1278,19 @@ export const MemoListPane = ({
               >
                 <X className="h-3.5 w-3.5" />
               </button>
-            )}
+            ) : !searchFocused ? (
+              <kbd
+                aria-hidden="true"
+                className="hidden shrink-0 rounded-md border border-[var(--workspace-divider)] bg-card/75 px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none text-slate-400 lg:inline-block"
+              >
+                {typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform) ? "⌘F" : "Ctrl+F"}
+              </kbd>
+            ) : null}
           </div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
-                className="hidden lg:inline-flex"
+                className="hidden rounded-lg border border-transparent hover:border-[var(--workspace-divider)] hover:bg-card/85 hover:shadow-xs lg:inline-flex"
                 size="icon"
                 variant="ghost"
                 title={t("memoList.more")}
@@ -1441,24 +1467,59 @@ export const MemoListPane = ({
           <p role="alert" className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">{errorDescription}</p>
         ) : null}
         {isLoading || (isRefreshing && memos.length === 0) ? (
-          <div className="px-2 py-4 text-sm text-slate-500">{t("memoList.fetchingLatest")}</div>
+          <div className="space-y-2 px-1 py-1" aria-label={t("memoList.fetchingLatest")}>
+            {[0, 1, 2, 3].map((item) => (
+              <div
+                key={item}
+                className="rounded-xl border border-[var(--workspace-divider)]/60 bg-card/55 p-3.5"
+              >
+                <div
+                  className="edgeever-skeleton-shimmer h-3.5 rounded-full"
+                  style={{ width: `${52 + ((item * 17) % 34)}%` }}
+                />
+                <div className="mt-2.5 space-y-1.5">
+                  <div className="edgeever-skeleton-shimmer h-2.5 w-full rounded-full" />
+                  <div
+                    className="edgeever-skeleton-shimmer h-2.5 rounded-full"
+                    style={{ width: `${65 + ((item * 13) % 25)}%` }}
+                  />
+                </div>
+                <div className="mt-3 flex items-center gap-2">
+                  <div className="edgeever-skeleton-shimmer h-2.5 w-16 rounded-full" />
+                  <div className="edgeever-skeleton-shimmer h-4 w-12 rounded-md" />
+                </div>
+              </div>
+            ))}
+          </div>
         ) : isError && memos.length === 0 ? (
-          <div className="rounded-md border border-dashed border-amber-300 bg-amber-50 px-4 py-9 text-center">
+          <m.div
+            {...emptyStateEnterMotion}
+            className="rounded-xl border border-amber-300/70 bg-amber-50/75 px-5 py-9 text-center shadow-xs"
+          >
+            <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-amber-100/90 text-amber-700">
+              <RotateCcw className="h-4.5 w-4.5" />
+            </div>
             <div className="text-sm font-semibold text-amber-950">{t("memoList.fetchEmptyTitle")}</div>
-            <div className="mx-auto mt-2 max-w-[280px] text-xs leading-5 text-amber-800">
+            <div className="mx-auto mt-1.5 max-w-[280px] text-xs leading-5 text-amber-800">
               {errorDescription ?? t("memoList.fetchEmptyDescription")}
             </div>
-            <Button className="mt-4 justify-center" size="sm" variant="soft" onClick={onRetry}>
+            <Button className="mt-4 justify-center rounded-lg" size="sm" variant="soft" onClick={onRetry}>
               <RotateCcw className="h-4 w-4" />
               {t("memoList.retry")}
             </Button>
-          </div>
+          </m.div>
         ) : memos.length === 0 ? (
-          <div className="rounded-md border border-dashed border-slate-300 bg-card px-4 py-9 text-center">
-            <div className="text-sm font-semibold text-slate-800">
+          <m.div
+            {...emptyStateEnterMotion}
+            className="rounded-xl border border-[var(--workspace-divider)]/85 bg-card/75 px-5 py-10 text-center shadow-[0_2px_12px_rgba(15,23,42,0.035)]"
+          >
+            <div className="mx-auto mb-3.5 flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--workspace-divider)] bg-[var(--workspace-memo-list)] text-slate-500 shadow-2xs">
+              {view === "trash" ? <Trash2 className="h-5 w-5" /> : <FileIcon className="h-5 w-5" />}
+            </div>
+            <div className="text-sm font-semibold tracking-tight text-slate-800">
               {memos.length === 0 ? (view === "trash" ? t("memoList.trashEmptyTitle") : t("memoList.emptyTitle")) : t("memoList.noFilteredTitle")}
             </div>
-            <div className="mx-auto mt-2 max-w-[260px] text-xs leading-5 text-slate-500">
+            <div className="mx-auto mt-1.5 max-w-[240px] text-xs leading-5 text-slate-500">
               {memos.length === 0
                 ? view === "trash"
                   ? t("memoList.trashEmptyDescription")
@@ -1466,12 +1527,12 @@ export const MemoListPane = ({
                 : t("memoList.noFilteredDescription")}
             </div>
             {memos.length === 0 && canCreateMemo && view !== "trash" && (
-              <Button className="mt-4 justify-center" size="sm" variant="solid" onClick={() => onCreateMemo()} disabled={isCreating}>
+              <Button className="mt-4 justify-center rounded-lg shadow-xs" size="sm" variant="solid" onClick={() => onCreateMemo()} disabled={isCreating}>
                 <FilePlus2 className="h-4 w-4" />
                 {t("memoList.newMemo")}
               </Button>
             )}
-          </div>
+          </m.div>
         ) : (
           <div className="lg:overflow-hidden">
             <div className="relative w-full" style={{ height: `${memoListVirtualizer.getTotalSize()}px` }}>

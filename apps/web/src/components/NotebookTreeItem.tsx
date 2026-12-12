@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useRef, type DragEvent } from "react";
+import { lazy, memo, Suspense, useState, useEffect, useRef, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import * as m from "motion/react-m";
 import { ChevronDown, FileUp, MoreHorizontal, Palette, Plus, Pencil, Trash2, Share2, Globe } from "lucide-react";
@@ -28,7 +28,7 @@ const ShareNotebookDialog = lazy(() => import("./dialogs/ShareNotebookDialog").t
 
 const NOTEBOOK_DRAG_EXPAND_DELAY_MS = 520;
 
-export const NotebookTreeItem = ({
+const NotebookTreeItemInner = ({
   node,
   depth,
   selectedNotebookId,
@@ -76,6 +76,8 @@ export const NotebookTreeItem = ({
   const shareActionLabel = t("sharing.notebookTitle");
   const open = !collapsedNotebookIds.has(node.id);
   const hasChildren = node.children.length > 0;
+  const [renderedChildren, setRenderedChildren] = useState(open);
+  const [accordionOpen, setAccordionOpen] = useState(open);
   const showsSplitCount = !showDescendantNotes && hasChildren;
   const selected = node.id === selectedNotebookId;
   const isInbox = node.slug === "inbox";
@@ -84,6 +86,17 @@ export const NotebookTreeItem = ({
   const actionsRef = useRef<HTMLDivElement>(null);
   const expandTimerRef = useRef<number | null>(null);
 
+  useEffect(() => {
+    if (!hasChildren) {
+      return;
+    }
+    if (open) {
+      setRenderedChildren(true);
+      const frame = window.requestAnimationFrame(() => setAccordionOpen(true));
+      return () => window.cancelAnimationFrame(frame);
+    }
+    setAccordionOpen(false);
+  }, [hasChildren, open]);
   const clearExpandTimer = () => {
     if (expandTimerRef.current === null) {
       return;
@@ -189,7 +202,7 @@ export const NotebookTreeItem = ({
             data-notebook-id={node.id}
             data-notebook-row-inverted={node.rowInverted || undefined}
             className={cn(
-              "group relative flex h-9 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.99] select-none",
+              "group relative flex h-8.5 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.99] select-none",
               node.rowInverted
                 ? cn("notebook-inverted-row text-white", selected && "notebook-inverted-row-selected")
                 : selected
@@ -309,8 +322,8 @@ export const NotebookTreeItem = ({
                     node.rowInverted
                       ? "bg-white/15 text-white/90"
                       : selected
-                        ? "bg-card/85 text-slate-800 shadow-2xs"
-                        : "text-slate-400 group-hover:bg-card/60 group-hover:text-slate-600"
+                        ? "bg-card/90 text-slate-800 shadow-2xs ring-1 ring-emerald-500/15"
+                        : "text-slate-400 group-hover:bg-card/70 group-hover:text-slate-600"
                   )}
                   aria-hidden="true"
                 >
@@ -497,39 +510,48 @@ export const NotebookTreeItem = ({
         </Suspense>
       ) : null}
 
-      {hasChildren && open ? (
-        <div className="edgeever-tree-reveal relative mt-1 space-y-1">
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-1 border-l border-slate-300/60"
-            style={{ left: `${17 + depth * 14}px` }}
-          />
-          {node.children.map((child) => (
-            <NotebookTreeItem
-              key={child.id}
-              node={child}
-              depth={depth + 1}
-              selectedNotebookId={selectedNotebookId}
-              onSelect={onSelect}
-              onCreateNotebook={onCreateNotebook}
-              onRenameNotebook={onRenameNotebook}
-              onImportMarkdown={onImportMarkdown}
-              onEditNotebookAppearance={onEditNotebookAppearance}
-              onDeleteNotebook={onDeleteNotebook}
-              onMoveNotebook={onMoveNotebook}
-              onMoveMemos={onMoveMemos}
-              onDragScroll={onDragScroll}
-              collapsedNotebookIds={collapsedNotebookIds}
-              onOpenChange={onOpenChange}
-              expandSiblingsRequest={expandSiblingsRequest}
-              onExpandSiblings={onExpandSiblings}
-              sharedNotebookIds={sharedNotebookIds}
-              inheritedPublic={publicNotebook}
-              showDescendantNotes={showDescendantNotes}
+      {hasChildren && renderedChildren ? (
+        <div
+          className="edgeever-tree-accordion mt-0.5"
+          data-open={accordionOpen ? "true" : "false"}
+          inert={!open ? true : undefined}
+          aria-hidden={!open || undefined}
+        >
+          <div className="edgeever-tree-accordion__inner relative space-y-0.5 pt-0.5">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-1 border-l border-slate-300/45 dark:border-white/10"
+              style={{ left: `${17 + depth * 14}px` }}
             />
-          ))}
+            {node.children.map((child) => (
+              <NotebookTreeItem
+                key={child.id}
+                node={child}
+                depth={depth + 1}
+                selectedNotebookId={selectedNotebookId}
+                onSelect={onSelect}
+                onCreateNotebook={onCreateNotebook}
+                onRenameNotebook={onRenameNotebook}
+                onImportMarkdown={onImportMarkdown}
+                onEditNotebookAppearance={onEditNotebookAppearance}
+                onDeleteNotebook={onDeleteNotebook}
+                onMoveNotebook={onMoveNotebook}
+                onMoveMemos={onMoveMemos}
+                onDragScroll={onDragScroll}
+                collapsedNotebookIds={collapsedNotebookIds}
+                onOpenChange={onOpenChange}
+                expandSiblingsRequest={expandSiblingsRequest}
+                onExpandSiblings={onExpandSiblings}
+                sharedNotebookIds={sharedNotebookIds}
+                inheritedPublic={publicNotebook}
+                showDescendantNotes={showDescendantNotes}
+              />
+            ))}
+          </div>
         </div>
       ) : null}
     </div>
   );
 };
+
+export const NotebookTreeItem = memo(NotebookTreeItemInner);

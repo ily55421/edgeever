@@ -49,11 +49,23 @@ export const cacheMemoDetail = (queryClient: QueryClient, memo: MemoDetail, view
   queryClient.setQueryData(memoDetailQueryKey(memo.id, view), { memo });
 };
 
+const recentMemoDetails = new WeakMap<QueryClient, string[]>();
+const MAX_RECENT_MEMO_DETAILS = 3;
+
 export const evictIdleMemoDetails = (queryClient: QueryClient, keepMemoId: string | null) => {
+  // Keep recent notes warm without retaining every body opened in this session.
+  // Dropping all inactive details forces a loading/unmount cycle on every return.
+  const recent = keepMemoId
+    ? [keepMemoId, ...(recentMemoDetails.get(queryClient) ?? []).filter((id) => id !== keepMemoId)]
+      .slice(0, MAX_RECENT_MEMO_DETAILS)
+    : [];
+  if (keepMemoId) recentMemoDetails.set(queryClient, recent);
+  else recentMemoDetails.delete(queryClient);
+  const retained = new Set(recent);
   queryClient.removeQueries({
     predicate: (query) => {
       const [kind, memoId] = query.queryKey;
-      return kind === "memo" && typeof memoId === "string" && memoId !== keepMemoId;
+      return kind === "memo" && typeof memoId === "string" && !retained.has(memoId);
     },
   });
 };

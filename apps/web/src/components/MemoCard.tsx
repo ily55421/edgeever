@@ -1,12 +1,13 @@
 import { useRef, useState, useEffect, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
+import * as m from "motion/react-m";
 import { FileText, Component, GitFork, PieChart, Table2, Workflow, Star, Check, MoreHorizontal, RotateCcw, Trash2 } from "lucide-react";
 import { getMemoDisplayTitleWithCreatedAt, getMemoListTimestamp, type MemoSummary } from "@edgeever/shared";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { selectionSettleMotion } from "@/lib/motion";
 import type { MemoListDensity, MemoSortMode } from "@/lib/app-helpers";
 import { MEMO_DRAG_MIME, setMemoDragPreview } from "@/lib/app-helpers";
-
 const MEMO_LONG_PRESS_DELAY_MS = 520;
 const MEMO_LONG_PRESS_MOVE_TOLERANCE_PX = 14;
 
@@ -378,7 +379,10 @@ export const MemoCard = ({
         {/* The summary keeps at least half the line; long tags truncate instead. */}
         <span className="min-w-[50%] flex-1 truncate">{compactSummary}</span>
         {memo.tags.slice(0, 2).map((tag) => (
-          <span key={tag} className="min-w-0 max-w-[8rem] truncate tracking-tight text-slate-400">
+          <span
+            key={tag}
+            className="inline-flex min-w-0 max-w-[8rem] items-center truncate rounded-md border border-[var(--workspace-divider)]/65 bg-slate-200/45 px-1.5 py-0.5 text-[11px] font-medium leading-none tracking-tight text-slate-500"
+          >
             #{tag}
           </span>
         ))}
@@ -392,16 +396,23 @@ export const MemoCard = ({
       draggable={!isTrashView}
       onDragStart={handleDragStart}
       className={cn(
-        "edgeever-memo-divider group relative overflow-hidden border border-slate-100 bg-card transition lg:my-0.5 lg:rounded-lg lg:border lg:border-transparent lg:bg-transparent lg:shadow-none transition-all duration-200 select-none",
+        "edgeever-memo-divider group relative overflow-hidden border border-slate-100 bg-card lg:my-0.5 lg:rounded-xl lg:border lg:border-transparent lg:bg-transparent lg:shadow-none transition-[background-color,border-color,box-shadow,transform] duration-150 select-none",
         isLast && "lg:border-b-transparent",
-        listDensity === "compact" ? "rounded-md shadow-none" : "rounded-lg shadow-[0_4px_16px_rgba(15,23,42,0.045)] lg:shadow-none",
+        listDensity === "compact" ? "rounded-lg shadow-none" : "rounded-xl shadow-[0_4px_16px_rgba(15,23,42,0.045)] lg:shadow-none",
         !selectionMode && selected
-          ? "edgeever-workspace-selection border-[var(--workspace-divider)] bg-workspace-selection lg:border-[var(--workspace-divider)] lg:bg-workspace-selection"
+          ? "edgeever-workspace-selection edgeever-memo-card-active border-[var(--workspace-divider)] bg-workspace-selection lg:border-[var(--workspace-divider)] lg:bg-workspace-selection"
           : checked
             ? "bg-slate-50 ring-1 ring-slate-200 lg:border-[var(--workspace-divider)] lg:bg-[var(--workspace-selection)] lg:ring-0"
-            : "active:bg-slate-50 lg:hover:bg-workspace-hover"
+            : "active:bg-slate-50 lg:hover:border-[var(--workspace-divider)]/85 lg:hover:bg-card/75 lg:hover:shadow-[0_2px_8px_rgba(15,23,42,0.04)]"
       )}
     >
+      {!selectionMode && selected ? (
+        <m.span
+          {...selectionSettleMotion}
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1 top-3 bottom-3 z-10 hidden w-[3px] rounded-full bg-emerald-500 lg:block"
+        />
+      ) : null}
       <div className={cn("flex items-center", compact ? "min-h-[52px]" : "min-h-[132px]")} data-memo-density={listDensity}>
         {showSelectionControl && (
           <Tooltip><TooltipTrigger asChild><button
@@ -507,12 +518,12 @@ export const MemoCard = ({
               {memoExcerpt}
             </div>
           )}
-          <div className="mt-3.5 flex flex-wrap items-center gap-2">
+          <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
             {listTime}
             {memo.tags.slice(0, 3).map((tag) => (
               <span
                 key={tag}
-                className="text-xs tracking-tight text-slate-400"
+                className="inline-flex items-center rounded-md border border-[var(--workspace-divider)]/65 bg-slate-200/45 px-1.5 py-0.5 text-[11px] font-medium leading-none tracking-tight text-slate-500"
               >
                 #{tag}
               </span>

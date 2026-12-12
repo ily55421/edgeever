@@ -250,12 +250,19 @@ export const createMarkdownModeSnapshot = (
   memoId: string,
   contentJson: TiptapDoc,
   markdownSource = docToEditableMarkdown(contentJson),
-): MarkdownModeSnapshot => ({
-  memoId,
-  contentJson: cloneContentJson(contentJson),
-  markdownSource,
-  hasRichOnlyTableCells: hasRichOnlyTableCells(contentJson, markdownToDoc(markdownSource)),
-});
+): MarkdownModeSnapshot => {
+  const snapshotContent = cloneContentJson(contentJson);
+  let richOnlyTableCells: boolean | undefined;
+
+  return {
+    memoId,
+    contentJson: snapshotContent,
+    markdownSource,
+    get hasRichOnlyTableCells() {
+      return richOnlyTableCells ??= hasRichOnlyTableCells(snapshotContent, markdownToDoc(markdownSource));
+    },
+  };
+};
 
 export type MarkdownModeLossStructure = {
   type: string;

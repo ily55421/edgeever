@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { docToMarkdown, markdownToDoc } from "@edgeever/shared";
+import * as shared from "@edgeever/shared";
 import {
   analyzeMarkdownModeContent,
   analyzeMarkdownModeLoss,
@@ -43,6 +44,39 @@ const tableTaskListDocument = {
 };
 
 describe("Markdown editor mode content preservation", () => {
+  test.each([
+    ["lossless table", () => markdownToDoc("| Header |\n| --- |\n| value |"), false],
+    ["rich table", () => structuredClone(tableTaskListDocument), true],
+  ])("defers and caches %s detection using the cloned snapshot", (_label, createContent, expected) => {
+    const content = createContent();
+    const original = structuredClone(content);
+    const source = docToMarkdown(content);
+    const parse = spyOn(shared, "markdownToDoc");
+
+    try {
+      const snapshot = createMarkdownModeSnapshot("memo-1", content, source);
+
+      expect(snapshot.contentJson).toEqual(original);
+      expect(snapshot.contentJson).not.toBe(content);
+      expect(resolveMarkdownModeContent(snapshot, "memo-1", source)).toBe(snapshot.contentJson);
+      expect(selectMarkdownSourceForDocument(snapshot, "memo-1", content, source)).toBe(source);
+      expect(parse).not.toHaveBeenCalled();
+
+      // Mutating the caller's tree before first access must not change detection.
+      content.content.length = 0;
+      expect(snapshot.contentJson).toEqual(original);
+      expect(snapshot.hasRichOnlyTableCells).toBe(expected);
+      expect(parse).toHaveBeenCalledTimes(1);
+      expect(parse).toHaveBeenCalledWith(source);
+
+      expect(snapshot.hasRichOnlyTableCells).toBe(expected);
+      expect(snapshot.hasRichOnlyTableCells).toBe(expected);
+      expect(parse).toHaveBeenCalledTimes(1);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
   test("shows literal brackets and ampersands when they remain plain text", () => {
     const content = markdownToDoc("Alpha [ ] & Bravo");
 

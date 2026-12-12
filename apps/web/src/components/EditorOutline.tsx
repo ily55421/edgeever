@@ -252,13 +252,19 @@ export const EditorOutline = ({ editor, memoId, editingMemoIdRef, scrollContaine
           <li key={item.pos}>
             <div
               className={cn(
-                "relative group flex min-h-8 items-center rounded-[6px] pr-2 text-[12px] leading-5 transition-colors duration-150",
+                "relative group flex min-h-8 items-center rounded-lg pr-2 text-[12px] leading-5 transition-[background-color,color,box-shadow] duration-150",
                 isActive
-                  ? "bg-slate-100 text-slate-900"
-                  : "text-slate-700 hover:bg-slate-50/70 hover:text-slate-900"
+                  ? "edgeever-workspace-selection font-semibold text-slate-950"
+                  : "text-slate-600 hover:bg-slate-100/70 hover:text-slate-900"
               )}
               style={{ paddingLeft: depth * OUTLINE_INDENT }}
             >
+              {isActive ? (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-1 top-1.5 bottom-1.5 w-[2.5px] rounded-full bg-emerald-500"
+                />
+              ) : null}
               {hasChildren ? (
                 <Tooltip>
                   <TooltipTrigger asChild>

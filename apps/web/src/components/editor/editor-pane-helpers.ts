@@ -1,7 +1,7 @@
 import { EditorState } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import type { EditorView } from "@tiptap/pm/view";
-import type { MemoDetail, MemoEditSession, TiptapDoc } from "@edgeever/shared";
+import { docToMarkdown, type MemoDetail, type MemoEditSession, type TiptapDoc } from "@edgeever/shared";
 import { releaseHtmlMediaSources } from "@/lib/editor-media-release";
 import { isDesktopResourceRuntime } from "@/lib/desktop-resources";
 import { isBrowserOffline } from "@/lib/network-status";
@@ -82,6 +82,20 @@ export const isEditorReady = (editor: Editor | null | undefined): editor is Edit
 
 export const releaseEditorMedia = (editor: Editor) => {
   releaseHtmlMediaSources(editor.view.dom);
+};
+
+export const createEditorMarkdownReader = () => {
+  let document: Editor["state"]["doc"] | null = null;
+  let markdown = "";
+  return (editor: Editor) => {
+    // ProseMirror documents are immutable. Selection and chrome updates can
+    // reuse the projection; edits and note hydration replace the document.
+    if (document !== editor.state.doc) {
+      markdown = docToMarkdown(editor.getJSON() as TiptapDoc);
+      document = editor.state.doc;
+    }
+    return markdown;
+  };
 };
 
 /**

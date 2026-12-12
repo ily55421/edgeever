@@ -68,11 +68,11 @@ import {
   selectionSettleMotion,
   statusSettleMotion,
 } from "@/lib/motion";
+import { BrandLogo } from "./BrandLogo";
 import { ClientDownloadLinks } from "./ClientDownloadLinks";
 import { DesktopUpdateNotice } from "./DesktopUpdateNotice";
 import { useDeployedUpdateNotice } from "@/hooks/useDeployedUpdateNotice";
 import { PluginToolbarMenu } from "./plugins/PluginToolbarMenu";
-
 const DesktopSyncIssuesDialog = lazy(() => import("./DesktopSyncIssuesDialog").then((module) => ({ default: module.DesktopSyncIssuesDialog })));
 
 const NOTEBOOK_SIDEBAR_ID = "edgeever-notebook-sidebar";
@@ -93,7 +93,7 @@ const SidebarNavButton = ({
 }) => (
   <button
     className={cn(
-      "group relative flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text-xs font-medium leading-none transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.99]",
+      "group relative flex h-8.5 w-full items-center gap-2.5 rounded-lg px-3 text-left text-xs font-medium leading-none transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.99]",
       tone === "warning"
         ? "text-amber-700 hover:bg-amber-50/70 hover:text-amber-800"
         : active
@@ -122,15 +122,16 @@ const SidebarNavButton = ({
     <span className="min-w-0 flex-1 truncate">{label}</span>
   </button>
 );
-
 const SidebarShortcutButton = ({
   active = false,
+  tone = "default",
   icon,
   label,
   onClick,
   showTooltip = true,
 }: {
   active?: boolean;
+  tone?: "default" | "danger";
   icon: ReactNode;
   label: string;
   onClick: () => void;
@@ -139,10 +140,12 @@ const SidebarShortcutButton = ({
   const button = (
     <button
       className={cn(
-        "flex h-7.5 min-w-0 w-full items-center justify-center rounded-lg px-0 text-xs font-medium transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.95]",
+        "flex h-7.5 min-w-0 w-full items-center justify-center rounded-lg px-0 text-xs font-medium transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.94]",
         active
           ? "edgeever-workspace-selection text-slate-950"
-          : "text-slate-600 hover:bg-card/85 hover:text-slate-950 hover:shadow-xs"
+          : tone === "danger"
+            ? "text-slate-500 hover:bg-rose-50/85 hover:text-rose-600 hover:shadow-xs"
+            : "text-slate-600 hover:bg-card/90 hover:text-slate-950 hover:shadow-xs"
       )}
       type="button"
       aria-current={active ? "page" : undefined}
@@ -177,11 +180,11 @@ const SidebarTrashShortcut = ({
 
   return (
     <div className="group relative min-w-0 [container-type:inline-size]">
-      <SidebarShortcutButton active={active} icon={<Trash2 className="h-4 w-4" />} label={t("notebookPane.trash")} onClick={onOpenTrash} showTooltip={false} />
+      <SidebarShortcutButton active={active} tone="danger" icon={<Trash2 className="h-4 w-4" />} label={t("notebookPane.trash")} onClick={onOpenTrash} showTooltip={false} />
       {!active && (
         <div className="pointer-events-none absolute right-0 top-full z-20 w-max pt-1 opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
           <button
-            className="relative flex h-8 items-center gap-1.5 rounded-md border border-rose-200 bg-card px-2 text-xs font-medium text-rose-700 shadow-lg shadow-slate-900/10 transition-colors before:absolute before:-top-1 before:right-[calc(50cqw-4px)] before:h-2 before:w-2 before:rotate-45 before:border-l before:border-t before:border-rose-200 before:bg-card hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+            className="relative flex h-8 items-center gap-1.5 rounded-lg border border-rose-200 bg-card px-2.5 text-xs font-medium text-rose-700 shadow-lg shadow-slate-900/10 transition-colors before:absolute before:-top-1 before:right-[calc(50cqw-4px)] before:h-2 before:w-2 before:rotate-45 before:border-l before:border-t before:border-rose-200 before:bg-card hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
             type="button"
             onClick={onEmptyTrash}
           >
@@ -193,7 +196,6 @@ const SidebarTrashShortcut = ({
     </div>
   );
 };
-
 const SidebarSectionLabel = ({
   icon,
   label,
@@ -211,13 +213,13 @@ const SidebarSectionLabel = ({
 }) => {
   const content = (
     <>
-      <span className="flex h-4 w-4 shrink-0 items-center justify-center">{icon}</span>
+      <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center opacity-80">{icon}</span>
       <span className="flex min-w-0 items-center gap-1">
         <span className="truncate">{label}</span>
         {collapsible ? (
           <ChevronDown
             className={cn(
-              "h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-150 ease-out",
+              "h-3 w-3 shrink-0 text-slate-400 transition-transform duration-150 ease-out",
               collapsed ? "-rotate-90" : "rotate-0",
             )}
             aria-hidden="true"
@@ -226,7 +228,7 @@ const SidebarSectionLabel = ({
       </span>
     </>
   );
-  const className = "flex h-9 min-w-0 flex-1 items-center gap-3 rounded-md px-3 text-left text-xs font-medium leading-none tracking-wide text-slate-500";
+  const className = "flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-[11px] font-semibold uppercase leading-none tracking-[0.04em] text-slate-400";
 
   if (!collapsible || !onToggle || !toggleLabel) {
     return <div className={className}>{content}</div>;
@@ -239,7 +241,7 @@ const SidebarSectionLabel = ({
           <button
             className={cn(
               className,
-              "transition-colors hover:bg-slate-50 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70",
+              "transition-colors hover:bg-workspace-hover hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70",
             )}
             type="button"
             data-notebook-section-toggle
@@ -255,7 +257,6 @@ const SidebarSectionLabel = ({
     </TooltipProvider>
   );
 };
-
 const SidebarCollapseButton = ({
   collapsed,
   onToggle,
@@ -604,10 +605,16 @@ export const NotebookPane = ({
   const showTemplateEntry = true;
   const notebookScrollRef = useRef<HTMLDivElement | null>(null);
   const notebookDragScrollFrameRef = useRef<number | null>(null);
+  const lastPointerSelectedIdRef = useRef<string | null>(null);
   const [expandSiblingsRequest, setExpandSiblingsRequest] = useState<{ parentId: string | null; token: number } | null>(null);
   const [notebookSortMode, setNotebookSortMode] = useState<NotebookSortMode>(readNotebookSortPreference);
   const [collapsedNotebookIds, setCollapsedNotebookIds] = useState<Set<string>>(readNotebookTreeCollapsedIdsPreference);
   const [notebookSectionCollapsed, setNotebookSectionCollapsed] = useState(readNotebookSectionCollapsedPreference);
+
+  const handleSelectNotebook = useCallback((notebookId: string) => {
+    lastPointerSelectedIdRef.current = notebookId;
+    onSelect(notebookId);
+  }, [onSelect]);
 
   const handleMoveNotebook = useCallback((notebookId: string, targetNotebookId: string, position: NotebookDropPosition) => {
     setNotebookSortMode("custom");
@@ -730,6 +737,10 @@ export const NotebookPane = ({
     if (!selectedNotebookId) {
       return;
     }
+    if (lastPointerSelectedIdRef.current === selectedNotebookId) {
+      lastPointerSelectedIdRef.current = null;
+      return;
+    }
 
     const frame = window.requestAnimationFrame(() => {
       const container = notebookScrollRef.current;
@@ -747,7 +758,6 @@ export const NotebookPane = ({
 
     return () => window.cancelAnimationFrame(frame);
   }, [selectedNotebookId, tree]);
-
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden" data-notebook-sidebar-collapsed={collapsed ? "true" : "false"}>
       <div
@@ -774,8 +784,33 @@ export const NotebookPane = ({
         </div>
       </header>
 
+      <div className="hidden shrink-0 items-center justify-between gap-2 px-3.5 pt-3 pb-1 lg:flex">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <BrandLogo size={24} className="rounded-lg shadow-[0_2px_6px_rgb(var(--brand-green-rgb)/0.25)]" />
+          <div className="min-w-0">
+            <div className="truncate text-xs font-semibold tracking-tight text-slate-900">EdgeEver</div>
+            <div className="truncate text-[10.5px] font-medium leading-tight text-slate-500">
+              {user?.displayName || user?.username || t("notebookPane.workspaceFallback")}
+            </div>
+          </div>
+        </div>
+        <span
+          aria-hidden="true"
+          className={cn(
+            "h-2 w-2 shrink-0 rounded-full transition-colors duration-200",
+            !isOnline
+              ? "bg-slate-400"
+              : syncSummary.conflict > 0
+                ? "bg-amber-500 shadow-[0_0_6px_rgb(var(--amber-500-rgb)/0.45)]"
+                : isSyncingQueuedChanges || syncSummary.syncing > 0
+                  ? "animate-pulse bg-emerald-500"
+                  : "bg-emerald-500/80"
+          )}
+        />
+      </div>
+
       <TooltipProvider delayDuration={0} skipDelayDuration={0}>
-        <nav className="edgeever-nav-tray mx-3 mt-2 mb-1 grid shrink-0 grid-cols-2 gap-1 rounded-xl p-1 sm:grid-cols-3 lg:grid-cols-5" aria-label={t("notebookPane.secondaryEntries")}>
+        <nav className="edgeever-nav-tray mx-3 mt-2 mb-1.5 grid shrink-0 grid-cols-2 gap-1 rounded-xl p-1 sm:grid-cols-3 lg:grid-cols-5" aria-label={t("notebookPane.secondaryEntries")}>
           <SidebarShortcutButton icon={<Tag className="h-4 w-4" />} label={t("mobileSheets.tags")} onClick={onOpenTags} />
           <SidebarShortcutButton icon={<Paperclip className="h-4 w-4" />} label={t("mobileSheets.assets")} onClick={onOpenAssets} />
           {showTemplateEntry && <SidebarShortcutButton icon={<LayoutTemplate className="h-4 w-4" />} label={t("nav.templates")} onClick={onOpenTemplates} />}
@@ -783,7 +818,7 @@ export const NotebookPane = ({
             host={pluginHost}
             onManage={onOpenPluginManager}
             align="start"
-            className="h-7.5 w-full rounded-lg px-0 text-slate-600 transition-[background-color,color,box-shadow,transform] duration-150 hover:bg-card/85 hover:text-slate-950 hover:shadow-xs active:scale-[0.95]"
+            className="h-7.5 w-full rounded-lg px-0 text-slate-600 transition-[background-color,color,box-shadow,transform] duration-150 hover:bg-card/90 hover:text-slate-950 hover:shadow-xs active:scale-[0.94]"
           />
           <SidebarTrashShortcut active={view === "trash"} onOpenTrash={onOpenTrash} onEmptyTrash={onEmptyTrash} />
         </nav>
@@ -863,33 +898,40 @@ export const NotebookPane = ({
             />
           )}
         </nav>
+        <div className="my-2.5 h-px bg-[var(--workspace-divider)]/75" />
 
-        <div className="group mb-2 flex items-center justify-between gap-2">
+        <div className="group mb-1.5 flex items-center justify-between gap-2">
           <SidebarSectionLabel
-            icon={<NotebookIcon className="h-4 w-4" />}
+            icon={<NotebookIcon className="h-3.5 w-3.5" />}
             label={t("notebookPane.notebooks")}
             collapsed={notebookSectionCollapsed}
             collapsible={!isLoading && tree.length > 0}
             onToggle={handleToggleNotebookSection}
             toggleLabel={t(notebookSectionCollapsed ? "notebookPane.expandNotebooks" : "notebookPane.collapseNotebooks")}
           />
-          <div className="flex items-center gap-1 opacity-100 transition-opacity duration-200 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
-            <button
-              className="flex h-6 w-6 items-center justify-center rounded-md text-slate-500 transition-colors duration-200 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70"
-              type="button"
-              title={t("notebookPane.newNotebook")}
-              aria-label={t("notebookPane.newNotebook")}
-              onClick={handleCreateRootNotebook}
-            >
-              <BookPlus className="h-3.5 w-3.5" />
-            </button>
+          <div className="flex items-center gap-0.5 opacity-100 transition-opacity duration-200 lg:opacity-60 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
+            <TooltipProvider delayDuration={0} skipDelayDuration={0}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    className="flex h-6 w-6 items-center justify-center rounded-md text-slate-500 transition-[background-color,color,transform] duration-150 hover:bg-card/85 hover:text-slate-900 active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70"
+                    type="button"
+                    aria-label={t("notebookPane.newNotebook")}
+                    onClick={handleCreateRootNotebook}
+                  >
+                    <BookPlus className="h-3.5 w-3.5" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">{t("notebookPane.newNotebook")}</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
             <DropdownMenu>
               <TooltipProvider delayDuration={0} skipDelayDuration={0}>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <DropdownMenuTrigger asChild>
                       <button
-                        className="flex h-6 w-6 items-center justify-center rounded-md text-slate-500 transition-colors duration-200 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70"
+                        className="flex h-6 w-6 items-center justify-center rounded-md text-slate-500 transition-[background-color,color,transform] duration-150 hover:bg-card/85 hover:text-slate-900 active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70"
                         type="button"
                         aria-label={t("notebookPane.sortTitle", { label: activeNotebookSortLabel })}
                       >
@@ -918,17 +960,27 @@ export const NotebookPane = ({
         </div>
 
         {notebookSectionCollapsed ? null : isLoading ? (
-          <div className="mb-4 px-2 py-3 text-sm text-slate-500">{t("notebookPane.loading")}</div>
+          <div className="mb-4 space-y-2 px-1 py-2" aria-label={t("notebookPane.loading")}>
+            {[0, 1, 2, 3].map((item) => (
+              <div key={item} className="flex h-8 items-center gap-2.5 rounded-lg px-2">
+                <span className="edgeever-skeleton-shimmer h-4 w-4 shrink-0 rounded-md" />
+                <span
+                  className="edgeever-skeleton-shimmer h-3 rounded-full"
+                  style={{ width: `${56 + ((item * 19) % 30)}%` }}
+                />
+              </div>
+            ))}
+          </div>
         ) : (
           <TooltipProvider delayDuration={350} skipDelayDuration={100}>
-            <div className="mb-4 space-y-1" data-notebook-tree>
+            <div className="edgeever-tree-reveal mb-4 space-y-0.5" data-notebook-tree>
               {tree.map((node) => (
                 <NotebookTreeItem
                   key={node.id}
                   node={node}
                   depth={0}
                   selectedNotebookId={selectedNotebookId}
-                  onSelect={onSelect}
+                  onSelect={handleSelectNotebook}
                   onCreateNotebook={onCreateNotebook}
                   onRenameNotebook={onRenameNotebook}
                   onImportMarkdown={onImportMarkdown}
@@ -956,15 +1008,16 @@ export const NotebookPane = ({
       {collapsed && onToggleCollapsed ? (
         <TooltipProvider delayDuration={0} skipDelayDuration={0}>
           <div
-            className="edgeever-sidebar-rail-enter flex min-h-0 flex-1 flex-col items-center px-1.5 pt-4"
+            className="edgeever-sidebar-rail-enter flex min-h-0 flex-1 flex-col items-center px-1.5 pt-3.5"
             data-notebook-sidebar-rail
           >
+            <BrandLogo size={26} className="mb-3 rounded-lg shadow-[0_2px_6px_rgb(var(--brand-green-rgb)/0.25)]" />
             <div className="flex shrink-0 flex-col items-center gap-1">
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
                     type="button"
-                    className="edgeever-create-memo-icon flex h-8 w-8 items-center justify-center rounded-full text-white shadow-[0_3px_8px_rgb(var(--brand-green-rgb)/0.24)] transition-transform duration-150 hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="edgeever-create-memo-icon flex h-8 w-8 items-center justify-center rounded-full text-white shadow-[0_3px_8px_rgb(var(--brand-green-rgb)/0.24)] transition-transform duration-150 hover:scale-[1.04] active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     aria-label={t("notebookPane.newMemo")}
                     onClick={() => onCreateMemo()}
                     disabled={!canCreateMemo || isCreatingMemo}
@@ -980,7 +1033,7 @@ export const NotebookPane = ({
                     <DropdownMenuTrigger asChild>
                       <button
                         type="button"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-[background-color,color,transform] duration-150 hover:bg-card/85 hover:text-slate-900 active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 disabled:cursor-not-allowed disabled:opacity-50"
                         aria-label={t("diagram.createType")}
                         disabled={!canCreateMemo || isCreatingMemo}
                       >
@@ -996,7 +1049,9 @@ export const NotebookPane = ({
               </DropdownMenu>
             </div>
 
-            <nav className="mt-3 flex min-h-0 flex-1 flex-col items-center gap-1" aria-label={t("notebookPane.entries")}>
+            <div className="my-2.5 h-px w-5 bg-[var(--workspace-divider)]" />
+
+            <nav className="flex min-h-0 flex-1 flex-col items-center gap-1" aria-label={t("notebookPane.entries")}>
               <SidebarRailButton
                 active={view === "notebook" && selectedNotebookId === null}
                 icon={<LayoutList className="h-4 w-4" />}
@@ -1009,6 +1064,7 @@ export const NotebookPane = ({
                 label={t("notebookPane.notebooks")}
                 onClick={onToggleCollapsed}
               />
+              <div className="my-1 h-px w-5 bg-[var(--workspace-divider)]/80" />
               <SidebarRailButton icon={<Tag className="h-4 w-4" />} label={t("mobileSheets.tags")} onClick={onOpenTags} />
               <SidebarRailButton icon={<Paperclip className="h-4 w-4" />} label={t("mobileSheets.assets")} onClick={onOpenAssets} />
               {showTemplateEntry ? (
@@ -1022,7 +1078,7 @@ export const NotebookPane = ({
                 tooltipSide="right"
                 className="h-9 w-9 text-slate-600"
               />
-              <div className="mt-auto flex flex-col items-center gap-1 border-t border-slate-200/80 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
+              <div className="mt-auto flex flex-col items-center gap-1 border-t border-[var(--workspace-divider)] pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
                 <SidebarRailButton
                   active={view === "trash"}
                   icon={<Trash2 className="h-4 w-4" />}
@@ -1041,17 +1097,17 @@ export const NotebookPane = ({
           </div>
         </TooltipProvider>
       ) : (
-      <footer className="edgeever-workspace-sidebar-footer border-t border-[var(--workspace-divider)] px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
+      <footer className="edgeever-workspace-sidebar-footer edgeever-sidebar-footer-enter border-t border-[var(--workspace-divider)] px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
         <div className="space-y-1">
           {!window.edgeeverDesktop?.isAvailable && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
-                  className="flex h-9 w-full items-center gap-3 rounded-md px-3 text-left text-xs font-medium leading-5 text-slate-700 transition-colors duration-200 hover:bg-workspace-hover hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 data-[state=open]:bg-workspace-hover data-[state=open]:text-slate-950"
+                  className="flex h-8.5 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs font-medium leading-5 text-slate-700 transition-colors duration-200 hover:bg-workspace-hover hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 data-[state=open]:bg-workspace-hover data-[state=open]:text-slate-950"
                   type="button"
                   aria-label={t("pwa.sidebarDownloadsTitle") || "下载 EdgeEver 客户端与浏览器插件"}
                 >
-                  <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                  <span className="flex h-4 w-4 shrink-0 items-center justify-center text-slate-500">
                     <Download className="h-4 w-4" />
                   </span>
                   <span className="min-w-0 flex-1 truncate">{t("pwa.clientsAndExtensions")}</span>
@@ -1061,7 +1117,7 @@ export const NotebookPane = ({
                 side="top"
                 align="start"
                 sideOffset={6}
-                className="w-64 rounded-lg border border-slate-200 bg-card p-1.5 shadow-xl  "
+                className="w-64 rounded-xl border border-slate-200 bg-card p-1.5 shadow-xl"
               >
                 <ClientDownloadLinks />
               </DropdownMenuContent>
@@ -1070,13 +1126,13 @@ export const NotebookPane = ({
           <div className="flex items-center gap-1">
             <button
               onClick={onOpenSettings}
-              className="flex h-9 min-w-0 flex-1 items-center gap-3 rounded-lg px-3 text-left text-xs font-medium leading-5 text-slate-700 transition-[background-color,color,transform] duration-150 hover:bg-card/75 hover:text-slate-950 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70"
+              className="group flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 text-left text-xs font-medium leading-5 text-slate-700 transition-[background-color,color,box-shadow,transform] duration-150 hover:bg-card/85 hover:text-slate-950 hover:shadow-xs active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70"
               type="button"
               aria-label={t("notebookPane.profile")}
             >
-              <span className="relative flex h-4 w-4 shrink-0 items-center justify-center">
-                <CircleUserRound className="h-4 w-4" />
-                {deployedUpdateUnseen ? <span className="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-emerald-500 ring-2 ring-[var(--workspace-sidebar)]" /> : null}
+              <span className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--workspace-divider)] bg-card text-[11px] font-semibold text-slate-700 shadow-2xs transition-colors group-hover:border-emerald-500/40">
+                {(user?.displayName || user?.username)?.slice(0, 1).toUpperCase() || <CircleUserRound className="h-3.5 w-3.5 text-slate-500" />}
+                {deployedUpdateUnseen ? <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-[var(--workspace-sidebar)]" /> : null}
               </span>
               <span className="min-w-0 flex-1 truncate">{t("notebookPane.profile")}</span>
             </button>

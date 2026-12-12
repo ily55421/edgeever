@@ -27,8 +27,10 @@ test("includes the visible Back button when choosing editor metadata density", a
   const memoId = (await createResponse.json() as { memo: { id: string } }).memo.id;
 
   try {
-    await page.setViewportSize({ width: 900, height: 800 });
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(process.env.EDGE_EVER_E2E_WEB_URL ?? "/");
+    await page.getByRole("button", { name: "全部笔记", exact: true }).click();
+    await page.setViewportSize({ width: 900, height: 800 });
     await page.getByPlaceholder("搜索笔记").fill(title);
     await page.locator(`[data-memo-id="${memoId}"]`).locator("button").first().click();
 
