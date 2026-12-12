@@ -396,6 +396,91 @@ git worktree remove --force /tmp/wt
 | 列表/笔记本/排序相关测试（223 项） | 全部通过 |
 | 导入、编辑器、桌面仓库相关测试（36 项） | 全部通过 |
 | `apps/web/src/components`（475 项） | 466 通过、9 失败；9 项均为分支既有（分享裁剪、`networkMode` 重构导致的断言失配），对应文件未被本次落地改动 |
-| `bun run build:web` | 未通过；失败于 `prepare-poster-thumbnails` 的字体加载（`NOTE_IMAGE_FONT_UNAVAILABLE`），本次落地未改动该脚本、`vite` 配置或字体资源，属本机字体 CDN 限制 |
+| `bun run build:web` | 通过。首次失败于 `prepare-poster-thumbnails` 的 `NOTE_IMAGE_FONT_UNAVAILABLE`（本机字体 CDN 受限，与改动无关）；预填字体缓存后通过 |
 
 为使吸收后的测试与分支实现一致，另提交了一处测试修正（`ef450378`）：单查询 CTE 的游标断言索引、移除依赖未吸收提交的断言、以及对 CRLF 工作区的多行源码匹配做换行归一。
+
+## 8. 本地同步状态与提交对照
+
+截至 `bdf39f34`：
+
+| 项目 | 值 |
+|---|---|
+| 分支 | `feat/offline-desktop-edition` |
+| 分支基线 | `62656929` |
+| 来源清单 | A1–A4 共 45 个上游提交 |
+| 已吸收 | 38（原样 20 + 解决冲突 18） |
+| 已跳过 | 7 |
+| 相对 `upstream/feat/offline-desktop-edition` | ahead 40 |
+| 相对 `origin/main` | ahead 51 |
+
+### 8.1 提交对照
+
+"`—（跳过）`" 表示该上游提交未进入本分支。
+
+| 上游提交 | 本地提交 | 主题 |
+|---|---|---|
+| `1ee0dc30` | `60e083ba` | feat(web): toggle descriptions in compact note lists (#927) |
+| `7f1a3fdb` | `735c60e8` | refactor(ui): remove redundant navigation items from memo list menu |
+| `cd4d4ff8` | `5892094a` | feat(web): add hover preview popover and mini-rail for editor outline (#904) |
+| `fc6381c9` | `4994288f` | feat(editor): show subtle H1-H6 level indicators in rich-text edit mode |
+| `11e559a4` | `90d5bd92` | fix(notebooks): allow offline notebook deletion and open-note save |
+| `83d33082` | `32814574` | feat(templates): support date and title variables in template default titles |
+| `ca8081e3` | `a40b9e56` | feat(memo-list): add oldest-first updated and created sort options |
+| `7ab02789` | `6d7dd23f` | feat(mcp): default create_memo and update_memo to Markdown |
+| `1a7c7f76` | `cda09707` | refactor(desktop): remove floating attachment writeback button |
+| `66784278` | `e63e0ee9` | feat(web): refine collapsed editor outline hover trigger and transitions |
+| `d73b6fcf` | `b519432b` | refactor(editor): show H1-H6 gutter indicator only on active heading |
+| `21893f0c` | `c616ab33` | fix(editor): scroll slash and mention suggestion lists on keyboard navigation |
+| `fcdbd123` | `05eaf003` | feat: copy notebook IDs from the notebook tree (#947) |
+| `f19c023f` | `2be24f55` | fix(wechat): preserve URL underscores in chat transcript imports (#950) |
+| `aaedb836` | `58aa99fc` | feat(import): 支持将 CSV 和 XLSX 工作表导入为多维表格笔记 (#955) |
+| `01e828aa` | `3bf4bd00` | feat(web): Table of contents increase scrolling with content area (#959) |
+| `abc05306` | `9b00fedd` | fix(editor): release upload preview on image load error and verify paste preview/reload (Refs #963) |
+| `d7c7333e` | `621ae499` | fix(import): recognise code blocks from older Evernote clients (#969) |
+| `828cba23` | `d5536803` | feat(web): widen collapsed outline rail spacing and hover trigger |
+| `3c8bee1a` | `8bfea830` | feat(import): add file source icons, streamline import UI, and skip invalid attachments by default |
+| `5d1a2798` | `741dbcf7` | chore(i18n): rename file import source group label to Local files |
+| `399529cc` | `5db55aed` | chore(i18n): clarify spreadsheet import creates one table note per worksheet |
+| `eadee6c0` | `fe9735d7` | fix(import): keep strikethrough from imported notes (#970) |
+| `e076091c` | `83ed3bd2` | perf(editor): optimize note scrolling and outline scroll tracking |
+| `b06c1d2a` | `80b45029` | fix(assets): preserve server-wide attachment summary and refresh UI (Refs #980) |
+| `f5038832` | `4d48d725` | feat(web): normalize code block language aliases and add note-wide sync (#978) |
+| `aca6adca` | `fad5cd55` | feat(images): preserve long-screenshot clarity and unify cross-platform image compression |
+| `f614a145` | `641a061f` | perf(web): isolate lucide dynamic icons and split note-import i18n per locale |
+| `3d775e6a` | `43c56f8c` | feat(web): add note import entry to create menu (Refs #988) |
+| `01fb296d` | `d85f6022` | fix(web): keep collapsed outline rail hit box clear of code block actions (Refs #1004) |
+| `d6177602` | `9238ed22` | fix(editor): avoid blocking layout on large Markdown tables (#1000) (#1005) |
+| `dc994cdc` | `—（跳过）` | Remember notebook sort preferences and order numbered titles naturally (#944) (#1010) |
+| `512495ab` | `f0e8b979` | perf(editor): speed up multi-table Markdown parsing/layout and lazy-render Mermaid diagrams |
+| `b523696c` | `—（跳过）` | perf(editor): lazy-load TodoSchedulePopover, ExternalLinkDialog, and MathFormulaDialog |
+| `9284a718` | `cdbd68d4` | fix(web): replace rounded title input inset bar with inset ring (Refs #1026) |
+| `15333a5d` | `—（跳过）` | 支持设置启动默认笔记本（#986） (#1022) |
+| `1e060924` | `6afe8d60` | fix(poster): save high-resolution bounded preview images |
+| `05e653e9` | `7b4c20bd` | feat(editor): preserve leading indentation on Enter inside code blocks (Refs #1040) |
+| `e237e0e0` | `048d2744` | feat(web): support multi-select and batch delete in attachment manager (Refs #1038) |
+| `331af639` | `—（跳过）` | feat(editor): render standalone note links as reference cards with validity checks (Refs #1034) |
+| `7529a24c` | `—（跳过）` | fix(web): replace new Array(length) with Array.from in note-link-validation |
+| `ce172406` | `—（跳过）` | perf(editor): lazy-load EditorNoteLinkPicker, EditorNoteSearchBar, EditorResourceDialogs, and WeChatCopyProgress |
+| `6b46c52e` | `37e83f5c` | fix(web): bundle minimal pdfjs wasm decoder for CCITT/JBIG2 scans and warn on image decode failure (Refs #1011) |
+| `714d79d8` | `—（跳过）` | feat(editor): support heading anchors in internal note links (Refs #1039) |
+| `3f41c22e` | `1e588eec` | feat(web): anchor EditorTagPicker directly below add-tag trigger without animation (#1044) (#1048) |
+
+### 8.2 构建与打包（2026-12-12）
+
+| 步骤 | 结果 |
+|---|---|
+| `bun run prepare:poster:thumbnails` | 重新生成 52 张、复用 42 张；需先预填字体缓存（`mashan.woff2` 等 MB 级字体在默认 20s 路由超时内取不到） |
+| `bun run build:web` | 通过（约 5.3s） |
+| `bun run build:desktop:offline` | 通过：图标、`dist-offline`、Rust sidecar、`offline-server.exe`、NSIS 安装包 |
+| `node scripts/verify-desktop-offline.mjs --preflight-only` | PASS：打包 JavaScript 模块齐全且语法完整 |
+
+产物（已覆盖同版本旧文件）：
+
+| 文件 | 大小 | 时间 |
+|---|---|---|
+| `release/desktop-offline/EdgeEver-Offline-2.35.0-windows-x64.exe` | 173,506,353 B | 2026-12-12 22:50 |
+| `release/desktop-offline/EdgeEver-Offline-2.35.0-windows-x64.exe.blockmap` | 182,722 B | 2026-12-12 22:50 |
+| `release/desktop-offline/SHA256SUMS.txt` | 更新为 `c0ba2418…` | 2026-12-12 |
+
+未执行：安装到本机、旧版覆盖安装升级演练、`verify-desktop-offline.mjs` 的完整启动验收（需启动 Electron 并模拟离线）。
