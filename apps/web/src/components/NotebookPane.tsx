@@ -64,7 +64,10 @@ import {
 } from "@/lib/app-helpers";
 import type { EdgeEverRepository } from "@/lib/repository";
 import type { EdgeEverPluginHost } from "@/lib/plugins/plugin-host";
-import { statusSettleMotion } from "@/lib/motion";
+import {
+  selectionSettleMotion,
+  statusSettleMotion,
+} from "@/lib/motion";
 import { ClientDownloadLinks } from "./ClientDownloadLinks";
 import { DesktopUpdateNotice } from "./DesktopUpdateNotice";
 import { useDeployedUpdateNotice } from "@/hooks/useDeployedUpdateNotice";
@@ -90,18 +93,32 @@ const SidebarNavButton = ({
 }) => (
   <button
     className={cn(
-      "flex h-9 w-full items-center gap-3 rounded-md px-3 text-left text-xs font-medium leading-none transition-all duration-200",
+      "group relative flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text-xs font-medium leading-none transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.99]",
       tone === "warning"
         ? "text-amber-700 hover:bg-amber-50/70 hover:text-amber-800"
         : active
-          ? "edgeever-workspace-selection text-slate-950 font-medium"
-          : "text-slate-700 hover:bg-slate-50 hover:text-slate-950"
+          ? "edgeever-workspace-selection text-slate-950 font-semibold"
+          : "text-slate-700 hover:bg-workspace-hover hover:text-slate-950"
     )}
     type="button"
     aria-current={active ? "page" : undefined}
     onClick={onClick}
   >
-    <span className="flex h-4 w-4 shrink-0 items-center justify-center transition-colors duration-200">{icon}</span>
+    {active && tone === "default" ? (
+      <m.span
+        {...selectionSettleMotion}
+        aria-hidden="true"
+        className="absolute left-1 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-emerald-500"
+      />
+    ) : null}
+    <span
+      className={cn(
+        "flex h-4 w-4 shrink-0 items-center justify-center transition-colors duration-150",
+        active && tone === "default" ? "text-emerald-600" : "text-slate-500 group-hover:text-slate-800"
+      )}
+    >
+      {icon}
+    </span>
     <span className="min-w-0 flex-1 truncate">{label}</span>
   </button>
 );
@@ -122,15 +139,17 @@ const SidebarShortcutButton = ({
   const button = (
     <button
       className={cn(
-        "flex h-8 min-w-0 w-full items-center justify-center rounded-md px-0 text-xs font-medium transition-colors duration-200",
-        active ? "edgeever-workspace-selection text-slate-950" : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
+        "flex h-7.5 min-w-0 w-full items-center justify-center rounded-lg px-0 text-xs font-medium transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.95]",
+        active
+          ? "edgeever-workspace-selection text-slate-950"
+          : "text-slate-600 hover:bg-card/85 hover:text-slate-950 hover:shadow-xs"
       )}
       type="button"
       aria-current={active ? "page" : undefined}
       aria-label={label}
       onClick={onClick}
     >
-      <span className="flex h-4 w-4 shrink-0 items-center justify-center">{icon}</span>
+      <span className={cn("flex h-4 w-4 shrink-0 items-center justify-center", active && "text-emerald-600")}>{icon}</span>
       <span className="sr-only">{label}</span>
     </button>
   );
@@ -261,7 +280,7 @@ const SidebarCollapseButton = ({
           <button
             type="button"
             className={cn(
-              "flex h-8 w-8 items-center justify-center rounded-md text-slate-600 transition-colors duration-150 hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20",
+              "flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-slate-600 transition-[background-color,border-color,color,box-shadow,transform] duration-150 hover:border-[var(--workspace-divider)] hover:bg-card/85 hover:text-slate-950 hover:shadow-xs active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20",
               className
             )}
             aria-label={label}
@@ -302,11 +321,18 @@ const SidebarRailButton = ({
         aria-label={label}
         onClick={onClick}
         className={cn(
-          "relative flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 transition-colors duration-150 hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 disabled:cursor-not-allowed disabled:opacity-50",
+          "relative flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 transition-[background-color,color,box-shadow,transform] duration-150 hover:bg-card/85 hover:text-slate-950 hover:shadow-xs active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 disabled:cursor-not-allowed disabled:opacity-50",
           active && "edgeever-workspace-selection text-slate-950"
         )}
       >
-        {icon}
+        {active ? (
+          <m.span
+            {...selectionSettleMotion}
+            aria-hidden="true"
+            className="absolute left-0.5 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-emerald-500"
+          />
+        ) : null}
+        <span className={cn(active && "text-emerald-600")}>{icon}</span>
         {notice ? <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-500 ring-2 ring-[var(--workspace-sidebar)]" /> : null}
       </button>
     </TooltipTrigger>
@@ -438,7 +464,7 @@ const SyncStatusBar = ({
         ) : hasQueuedWork || isSyncing ? (
           <RefreshCw className={cn("h-3.5 w-3.5", isSyncing && "animate-spin")} />
         ) : (
-          <CheckCircle2 className="h-3.5 w-3.5" />
+          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
         )}
       </m.span>
       <button
@@ -705,18 +731,34 @@ export const NotebookPane = ({
       return;
     }
 
-    window.setTimeout(() => {
-      const selectedNode = notebookScrollRef.current?.querySelector<HTMLElement>(
+    const frame = window.requestAnimationFrame(() => {
+      const container = notebookScrollRef.current;
+      if (!container) return;
+      const selectedNode = container.querySelector<HTMLElement>(
         `[data-notebook-id="${CSS.escape(selectedNotebookId)}"]`
       );
+      if (!selectedNode) return;
+      const containerRect = container.getBoundingClientRect();
+      const nodeRect = selectedNode.getBoundingClientRect();
+      if (nodeRect.top < containerRect.top + 8 || nodeRect.bottom > containerRect.bottom - 8) {
+        selectedNode.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+    });
 
-      selectedNode?.scrollIntoView({ block: "nearest" });
-    }, 0);
+    return () => window.cancelAnimationFrame(frame);
   }, [selectedNotebookId, tree]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden" data-notebook-sidebar-collapsed={collapsed ? "true" : "false"}>
-      <div className={cn("flex min-h-0 flex-1 flex-col", collapsed && "hidden")}>
+    <div className="relative flex h-full min-h-0 flex-col overflow-hidden" data-notebook-sidebar-collapsed={collapsed ? "true" : "false"}>
+      <div
+        className={cn(
+          "edgeever-workspace-sidebar-expanded flex min-h-0 flex-1 flex-col",
+          collapsed && "edgeever-workspace-sidebar-expanded--collapsed",
+        )}
+        inert={collapsed}
+        aria-hidden={collapsed}
+      >
+      <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex h-[calc(4rem+env(safe-area-inset-top))] shrink-0 items-end justify-between border-b border-slate-200 px-4 pb-3 pt-[env(safe-area-inset-top)] lg:hidden">
         <div>
           <div className="text-base font-semibold tracking-normal">{t("notebookPane.notebooks")}</div>
@@ -733,7 +775,7 @@ export const NotebookPane = ({
       </header>
 
       <TooltipProvider delayDuration={0} skipDelayDuration={0}>
-        <nav className="grid shrink-0 grid-cols-2 gap-0.5 border-b border-slate-100 px-2 py-1 sm:grid-cols-3 lg:grid-cols-5" aria-label={t("notebookPane.secondaryEntries")}>
+        <nav className="edgeever-nav-tray mx-3 mt-2 mb-1 grid shrink-0 grid-cols-2 gap-1 rounded-xl p-1 sm:grid-cols-3 lg:grid-cols-5" aria-label={t("notebookPane.secondaryEntries")}>
           <SidebarShortcutButton icon={<Tag className="h-4 w-4" />} label={t("mobileSheets.tags")} onClick={onOpenTags} />
           <SidebarShortcutButton icon={<Paperclip className="h-4 w-4" />} label={t("mobileSheets.assets")} onClick={onOpenAssets} />
           {showTemplateEntry && <SidebarShortcutButton icon={<LayoutTemplate className="h-4 w-4" />} label={t("nav.templates")} onClick={onOpenTemplates} />}
@@ -741,7 +783,7 @@ export const NotebookPane = ({
             host={pluginHost}
             onManage={onOpenPluginManager}
             align="start"
-            className="h-8 w-full rounded-md px-0 text-slate-600 hover:bg-slate-50 hover:text-slate-950"
+            className="h-7.5 w-full rounded-lg px-0 text-slate-600 transition-[background-color,color,box-shadow,transform] duration-150 hover:bg-card/85 hover:text-slate-950 hover:shadow-xs active:scale-[0.95]"
           />
           <SidebarTrashShortcut active={view === "trash"} onOpenTrash={onOpenTrash} onEmptyTrash={onEmptyTrash} />
         </nav>
@@ -878,39 +920,45 @@ export const NotebookPane = ({
         {notebookSectionCollapsed ? null : isLoading ? (
           <div className="mb-4 px-2 py-3 text-sm text-slate-500">{t("notebookPane.loading")}</div>
         ) : (
-          <div className="mb-4 space-y-1" data-notebook-tree>
-            {tree.map((node) => (
-              <NotebookTreeItem
-                key={node.id}
-                node={node}
-                depth={0}
-                selectedNotebookId={selectedNotebookId}
-                onSelect={onSelect}
-                onCreateNotebook={onCreateNotebook}
-                onRenameNotebook={onRenameNotebook}
-                onImportMarkdown={onImportMarkdown}
-              onEditNotebookAppearance={onEditNotebookAppearance}
-                onDeleteNotebook={onDeleteNotebook}
-                onMoveNotebook={handleMoveNotebook}
-                onMoveMemos={onMoveMemos}
-                onDragScroll={handleNotebookScrollDragOver}
-                collapsedNotebookIds={collapsedNotebookIds}
-                onOpenChange={handleNotebookOpenChange}
-                expandSiblingsRequest={expandSiblingsRequest}
-                onExpandSiblings={handleExpandNotebookSiblings}
-                sharedNotebookIds={sharedNotebookIds}
-                showDescendantNotes={showDescendantNotes}
-              />
-            ))}
-          </div>
+          <TooltipProvider delayDuration={350} skipDelayDuration={100}>
+            <div className="mb-4 space-y-1" data-notebook-tree>
+              {tree.map((node) => (
+                <NotebookTreeItem
+                  key={node.id}
+                  node={node}
+                  depth={0}
+                  selectedNotebookId={selectedNotebookId}
+                  onSelect={onSelect}
+                  onCreateNotebook={onCreateNotebook}
+                  onRenameNotebook={onRenameNotebook}
+                  onImportMarkdown={onImportMarkdown}
+                onEditNotebookAppearance={onEditNotebookAppearance}
+                  onDeleteNotebook={onDeleteNotebook}
+                  onMoveNotebook={handleMoveNotebook}
+                  onMoveMemos={onMoveMemos}
+                  onDragScroll={handleNotebookScrollDragOver}
+                  collapsedNotebookIds={collapsedNotebookIds}
+                  onOpenChange={handleNotebookOpenChange}
+                  expandSiblingsRequest={expandSiblingsRequest}
+                  onExpandSiblings={handleExpandNotebookSiblings}
+                  sharedNotebookIds={sharedNotebookIds}
+                  showDescendantNotes={showDescendantNotes}
+                />
+              ))}
+            </div>
+          </TooltipProvider>
         )}
 
+      </div>
       </div>
       </div>
 
       {collapsed && onToggleCollapsed ? (
         <TooltipProvider delayDuration={0} skipDelayDuration={0}>
-          <div className="flex min-h-0 flex-1 flex-col items-center px-1.5 pt-4" data-notebook-sidebar-rail>
+          <div
+            className="edgeever-sidebar-rail-enter flex min-h-0 flex-1 flex-col items-center px-1.5 pt-4"
+            data-notebook-sidebar-rail
+          >
             <div className="flex shrink-0 flex-col items-center gap-1">
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -1022,7 +1070,7 @@ export const NotebookPane = ({
           <div className="flex items-center gap-1">
             <button
               onClick={onOpenSettings}
-              className="flex h-9 min-w-0 flex-1 items-center gap-3 rounded-md px-3 text-left text-xs font-medium leading-5 text-slate-700 transition-colors duration-200 hover:bg-workspace-hover hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70"
+              className="flex h-9 min-w-0 flex-1 items-center gap-3 rounded-lg px-3 text-left text-xs font-medium leading-5 text-slate-700 transition-[background-color,color,transform] duration-150 hover:bg-card/75 hover:text-slate-950 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70"
               type="button"
               aria-label={t("notebookPane.profile")}
             >

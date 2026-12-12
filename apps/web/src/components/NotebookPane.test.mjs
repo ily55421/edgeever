@@ -72,7 +72,9 @@ describe("NotebookPane sidebar collapse", () => {
     expect(source).toContain('t(collapsed ? "notebookPane.expandSidebar" : "notebookPane.collapseSidebar")');
     expect(source).toContain("aria-controls={NOTEBOOK_SIDEBAR_ID}");
     expect(source).toContain('className="hidden lg:inline-flex"');
-    expect(source).toContain('collapsed && "hidden"');
+    expect(source).toContain('collapsed && "edgeever-workspace-sidebar-expanded--collapsed"');
+    expect(source).toContain("inert={collapsed}");
+    expect(source).toContain("aria-hidden={collapsed}");
     expect(source).toContain("<ChevronsLeft");
     expect(source).toContain("<ChevronsRight");
     expect(profileRow).toContain("<SidebarCollapseButton");
@@ -103,6 +105,11 @@ describe("NotebookPane sidebar collapse", () => {
     expect(css).toContain(".edgeever-workspace-grid--sidebar-collapsed");
     expect(css).toContain("var(--notebook-sidebar-width)");
     expect(css).toContain("--notebook-sidebar-width: 3.5rem;");
+    expect(css).toContain("transition: grid-template-columns 240ms cubic-bezier(0.22, 1, 0.36, 1);");
+    expect(css).toContain('.edgeever-workspace-grid[data-resizing="true"]');
+    expect(css).toContain(".edgeever-workspace-sidebar-expanded--collapsed");
+    expect(css).toContain(".edgeever-sidebar-rail-enter");
+    expect(css).toContain("@media (prefers-reduced-motion: reduce)");
   });
 });
 

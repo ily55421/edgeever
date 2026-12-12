@@ -41,13 +41,13 @@ describe("application color system", () => {
   });
 
   test("keeps the light workspace on a cool gray palette while preserving text hierarchy", () => {
-    expect(globals).toContain("--workspace-canvas: #eef1f4;");
-    expect(globals).toContain("--workspace-sidebar: #e7ebef;");
-    expect(globals).toContain("--workspace-memo-list: #f4f6f8;");
-    expect(globals).toContain("--workspace-editor: #f8fafb;");
-    expect(globals).toContain("--workspace-selection: #dde3e9;");
+    expect(globals).toContain("--workspace-canvas: #e8edf1;");
+    expect(globals).toContain("--workspace-sidebar: #eef2f5;");
+    expect(globals).toContain("--workspace-memo-list: #f5f7f9;");
+    expect(globals).toContain("--workspace-editor: #ffffff;");
+    expect(globals).toContain("--workspace-selection: #e2f2ea;");
     expect(globals).toContain("--color-workspace-canvas: var(--workspace-canvas);");
-    expect(globals).toContain("--workspace-hover: color-mix(in srgb, var(--workspace-sidebar) 40%, white);");
+    expect(globals).toContain("--workspace-hover: color-mix(in srgb, var(--workspace-sidebar) 38%, white);");
     expect(globals).toContain(".edgeever-workspace-sidebar-footer {\n  background: var(--workspace-sidebar);");
     expect(globals).toContain("--slate-500-rgb: 115 115 115;");
     expect(globals).toContain("--slate-950-rgb: 10 10 10;");
@@ -64,17 +64,19 @@ describe("application color system", () => {
     expect(contrastRatio("#737373", "#f8fafb")).toBeGreaterThanOrEqual(4.5);
   });
 
-  test("keeps dark workspace surfaces distinct and neutral", () => {
-    expect(globals).toContain("--workspace-canvas: #121315;");
-    expect(globals).toContain("--workspace-sidebar: #17181a;");
-    expect(globals).toContain("--workspace-memo-list: #1d1e20;");
-    expect(globals).toContain("--workspace-editor: #222325;");
+  test("keeps dark workspace surfaces distinct and selected states legible", () => {
+    expect(globals).toContain("--workspace-canvas: #111315;");
+    expect(globals).toContain("--workspace-sidebar: #191b1e;");
+    expect(globals).toContain("--workspace-memo-list: #202226;");
+    expect(globals).toContain("--workspace-editor: #26282b;");
+    expect(globals).toContain("--workspace-selection: #2b3c34;");
+    expect(globals).toContain("--workspace-hover: color-mix(in srgb, var(--workspace-sidebar) 92%, white);");
     expect(globals).toContain("--foreground: 0 0% 87%;");
     expect(globals).toContain("--border: 0 0% 23%;");
     expect(globals).toContain("--amber-300-rgb: 180 83 9;");
     expect(globals).not.toContain("scrollbar-color: rgba(100, 116, 139, 0.18)");
-    expect(contrastRatio("#dedede", "#222325")).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio("#a3a3a3", "#222325")).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio("#a0a0a0", "#222325")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#dedede", "#26282b")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#a3a3a3", "#26282b")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#a0a0a0", "#26282b")).toBeGreaterThanOrEqual(4.5);
   });
 });

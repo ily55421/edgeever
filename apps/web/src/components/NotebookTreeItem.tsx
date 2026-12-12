@@ -22,9 +22,8 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { contentEnterMotion, treeEnterMotion } from "@/lib/motion";
-
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { contentEnterMotion, selectionSettleMotion } from "@/lib/motion";
 const ShareNotebookDialog = lazy(() => import("./dialogs/ShareNotebookDialog").then(module => ({ default: module.ShareNotebookDialog })));
 
 const NOTEBOOK_DRAG_EXPAND_DELAY_MS = 520;
@@ -190,13 +189,13 @@ export const NotebookTreeItem = ({
             data-notebook-id={node.id}
             data-notebook-row-inverted={node.rowInverted || undefined}
             className={cn(
-              "group relative flex h-9 cursor-pointer items-center gap-1 rounded-md px-2 text-xs transition-all duration-200 select-none",
+              "group relative flex h-9 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.99] select-none",
               node.rowInverted
                 ? cn("notebook-inverted-row text-white", selected && "notebook-inverted-row-selected")
                 : selected
-                ? "edgeever-workspace-selection font-medium text-slate-950"
-                : "text-slate-700 hover:bg-slate-50",
-              dropPosition === "inside" && "ring-2 ring-slate-300",
+                ? "edgeever-workspace-selection font-semibold text-slate-950"
+                : "text-slate-700 hover:bg-workspace-hover hover:text-slate-950",
+              dropPosition === "inside" && "ring-2 ring-emerald-500/40",
               dropPosition === "inside" && hasChildren && !open && "bg-slate-100"
             )}
             draggable
@@ -222,10 +221,20 @@ export const NotebookTreeItem = ({
             onDrop={handleDrop}
             style={{ ...notebookRowStyle(node), paddingLeft: `${8 + depth * 14}px` }}
           >
+            {selected ? (
+              <m.span
+                {...selectionSettleMotion}
+                aria-hidden="true"
+                className={cn(
+                  "absolute left-1 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full",
+                  node.rowInverted ? "bg-white/90" : "bg-emerald-500"
+                )}
+              />
+            ) : null}
             {hasChildren ? (
-              <TooltipProvider><Tooltip><TooltipTrigger asChild>
+              <Tooltip><TooltipTrigger asChild>
                 <button
-                  className="flex h-6 w-5 items-center justify-center rounded hover:bg-slate-100/50 transition-colors"
+                  className="flex h-6 w-5 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-200/60 hover:text-slate-700"
                   type="button"
                   onClick={() => onOpenChange(node.id, !open)}
                   aria-label={open ? t("notebookTree.collapse", { name: node.name }) : t("notebookTree.expand", { name: node.name })}
@@ -233,13 +242,13 @@ export const NotebookTreeItem = ({
                 >
                   <ChevronDown
                     className={cn(
-                      "h-4 w-4 transition-transform duration-150 ease-out",
+                      "h-3.5 w-3.5 transition-transform duration-200 ease-out",
                       open ? "rotate-0" : "-rotate-90"
                     )}
                     aria-hidden="true"
                   />
                 </button>
-              </TooltipTrigger><TooltipContent>{t("notebookTree.expandCollapse")}</TooltipContent></Tooltip></TooltipProvider>
+              </TooltipTrigger><TooltipContent>{t("notebookTree.expandCollapse")}</TooltipContent></Tooltip>
             ) : (
               <span className="h-6 w-5 shrink-0" aria-hidden="true" />
             )}
@@ -296,8 +305,12 @@ export const NotebookTreeItem = ({
                 ) : null}
                 <span
                   className={cn(
-                    "shrink-0 tabular-nums text-xs font-normal transition-colors duration-200",
-                    node.rowInverted ? "text-white/80" : selected ? "text-slate-900 font-medium" : "text-slate-400 group-hover:text-slate-500"
+                    "shrink-0 rounded-full px-1.5 py-0.5 tabular-nums text-[11px] leading-none font-medium transition-colors duration-150",
+                    node.rowInverted
+                      ? "bg-white/15 text-white/90"
+                      : selected
+                        ? "bg-card/85 text-slate-800 shadow-2xs"
+                        : "text-slate-400 group-hover:bg-card/60 group-hover:text-slate-600"
                   )}
                   aria-hidden="true"
                 >
@@ -305,7 +318,7 @@ export const NotebookTreeItem = ({
                 </span>
               </button>
             <div ref={actionsRef} className="relative shrink-0">
-                <TooltipProvider><Tooltip><TooltipTrigger asChild>
+                <Tooltip><TooltipTrigger asChild>
                   <button
                     className={cn(
                       "edgeever-reveal-on-touch h-6 w-6 items-center justify-center rounded-md transition-colors duration-150",
@@ -322,7 +335,7 @@ export const NotebookTreeItem = ({
                   >
                     <MoreHorizontal className="h-3.5 w-3.5" />
                   </button>
-                </TooltipTrigger><TooltipContent>{t("notebookTree.actions")}</TooltipContent></Tooltip></TooltipProvider>
+                </TooltipTrigger><TooltipContent>{t("notebookTree.actions")}</TooltipContent></Tooltip>
               {actionsOpen && (
                 <m.div className="absolute right-0 top-8 z-50 w-44 overflow-hidden rounded-md border border-slate-200 bg-card p-1 text-slate-950 shadow-lg" {...contentEnterMotion}>
                   <button
@@ -485,7 +498,12 @@ export const NotebookTreeItem = ({
       ) : null}
 
       {hasChildren && open ? (
-        <m.div className="mt-1 space-y-1" {...treeEnterMotion}>
+        <div className="edgeever-tree-reveal relative mt-1 space-y-1">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-1 border-l border-slate-300/60"
+            style={{ left: `${17 + depth * 14}px` }}
+          />
           {node.children.map((child) => (
             <NotebookTreeItem
               key={child.id}
@@ -510,7 +528,7 @@ export const NotebookTreeItem = ({
               showDescendantNotes={showDescendantNotes}
             />
           ))}
-        </m.div>
+        </div>
       ) : null}
     </div>
   );
