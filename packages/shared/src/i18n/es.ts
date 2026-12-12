@@ -2937,6 +2937,7 @@ export const es = {
   "pdfViewer": {
     "loading": "Cargando PDF…",
     "unavailable": "Este PDF no se puede previsualizar. Aún puedes descargarlo o abrirlo externamente.",
+    "imageDecodeWarning": "No se pudieron decodificar algunas imágenes incrustadas (el texto sigue siendo legible). Descárgalo o ábrelo externamente.",
     "previewTooLarge": "Vista previa desactivada para más de 50 MiB",
     "fullscreenLabel": "Visor de PDF: {{filename}}",
     "zoomIn": "Acercar",
