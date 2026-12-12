@@ -165,7 +165,7 @@ const applyMacDockIcon = () => {
     }
   }
 };
-const webUrl = process.env.EDGE_EVER_DESKTOP_WEB_URL || "http://127.0.0.1:5173";
+const webUrl = process.env.EDGE_EVER_DESKTOP_WEB_URL || "http://127.0.0.1:35173";
 // A packaged desktop app is self-hosted-client software: its instance URL must
 // come from the user-facing first-run setup, never from the build environment.
 // Environment URLs are intentionally limited to local development.

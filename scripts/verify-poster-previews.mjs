@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "@playwright/test";
-const origin = process.env.EDGE_EVER_BROWSER_TEST_URL ?? "http://127.0.0.1:5173";
+const origin = process.env.EDGE_EVER_BROWSER_TEST_URL ?? "http://127.0.0.1:35173";
 const fixture = `${origin}/@fs${process.cwd()}/tests/browser/poster-previews.html`;
 const manifest = JSON.parse(await readFile(new URL("../apps/web/src/assets/poster-template-previews/manifest.json", import.meta.url)));
 const browser = await chromium.launch({ channel: "chrome", headless: true });

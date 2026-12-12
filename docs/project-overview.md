@@ -81,7 +81,7 @@ sequenceDiagram
   participant Dev as Developer
   participant Script as scripts/local-dev.mjs
   participant API as Wrangler API :8787
-  participant Web as Vite Web :5173
+  participant Web as Vite Web :35173
   Dev->>Script: bun run dev
   Script->>Script: Prepare local config and apply local D1 migrations
   Script->>API: Start local API
@@ -90,7 +90,7 @@ sequenceDiagram
   Web-->>Dev: Serve the browser workspace
 ```
 
-In the root `package.json`, `dev` points to `dev:local`, which delegates orchestration to `scripts/local-dev.mjs start local`. It prepares migrations and the local session before launching the processes. The default local API port is `8787`; Vite runs on `5173`. Vite proxies `/api`, `/mcp`, and related requests to the API. This describes the local development profile; demo, remote, Web-only, desktop, and mobile scripts have different preparation steps.
+In the root `package.json`, `dev` points to `dev:local`, which delegates orchestration to `scripts/local-dev.mjs start local`. It prepares migrations and the local session before launching the processes. The default local API port is `8787`; Vite runs on `35173`. Vite proxies `/api`, `/mcp`, and related requests to the API. This describes the local development profile; demo, remote, Web-only, desktop, and mobile scripts have different preparation steps.
 
 Common entrypoints:
 

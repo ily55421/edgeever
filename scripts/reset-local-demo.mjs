@@ -105,7 +105,7 @@ const main = async () => {
     console.log(`[local-reset] Replacing notes, notebooks, attachments, revisions and API tokens in ${statePath}`);
     const result = await restoreLocalDemoData(storage);
     console.log(`[local-reset] Restored ${result.memoCount} Demo notes and ${result.notebookCount} notebooks. Accounts and AI settings preserved.`);
-    console.log("[local-reset] Refresh http://127.0.0.1:5173/ to reload the clean workspace. Start stopped services with bun run dev.");
+    console.log("[local-reset] Refresh http://127.0.0.1:35173/ to reload the clean workspace. Start stopped services with bun run dev.");
   } finally {
     try { await proxy?.dispose(); } finally {
       closeSync(lock);

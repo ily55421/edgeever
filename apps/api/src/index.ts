@@ -169,6 +169,9 @@ const app = new Hono<AppEnv>();
 
 // Packaged desktop uses edgeever-app://app; the previous file:// renderer sent Origin "null".
 const API_CORS_ORIGINS = [
+  "http://127.0.0.1:35173",
+  "http://localhost:35173",
+  // Kept so a dev server started on the previous port still reaches the API.
   "http://127.0.0.1:5173",
   "http://localhost:5173",
   "null",

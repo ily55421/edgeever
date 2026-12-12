@@ -15,7 +15,7 @@ test("gallery height fit is per gallery, undoable, persistent and usable on narr
   await page.addInitScript(() => localStorage.setItem("edgeever.locale.preference", "en-US"));
   await page.context().route("https://example.test/gallery-*.png", (route) => {
     const portrait = route.request().url().includes("portrait");
-    return route.fulfill({ contentType: "image/svg+xml", headers: { "Access-Control-Allow-Origin": "http://127.0.0.1:5173", "Access-Control-Allow-Credentials": "true" }, body: `<svg xmlns="http://www.w3.org/2000/svg" width="${portrait ? 300 : 800}" height="${portrait ? 800 : 300}"><rect width="100%" height="100%" fill="#dbeafe"/><rect width="100%" height="40" fill="#047857"/><rect y="${portrait ? 760 : 260}" width="100%" height="40" fill="#c2410c"/></svg>` });
+    return route.fulfill({ contentType: "image/svg+xml", headers: { "Access-Control-Allow-Origin": "http://127.0.0.1:35173", "Access-Control-Allow-Credentials": "true" }, body: `<svg xmlns="http://www.w3.org/2000/svg" width="${portrait ? 300 : 800}" height="${portrait ? 800 : 300}"><rect width="100%" height="100%" fill="#dbeafe"/><rect width="100%" height="40" fill="#047857"/><rect y="${portrait ? 760 : 260}" width="100%" height="40" fill="#c2410c"/></svg>` });
   });
   const { notebooks } = await (await page.request.get("/api/v1/notebooks")).json() as { notebooks: Array<{ id: string }> };
   const title = `Gallery fit ${Date.now()}`;

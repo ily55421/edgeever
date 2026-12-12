@@ -11,7 +11,7 @@ export default defineConfig({
     timeout: 10_000,
   },
   use: {
-    baseURL: "http://127.0.0.1:5173",
+    baseURL: "http://127.0.0.1:35173",
     locale: "zh-CN",
     storageState: E2E_STORAGE_STATE_PATH,
     screenshot: "only-on-failure",
@@ -31,7 +31,7 @@ export default defineConfig({
   ],
   webServer: {
     command: "bun run dev",
-    url: "http://127.0.0.1:5173/api/health",
+    url: "http://127.0.0.1:35173/api/health",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
     stdout: "pipe",

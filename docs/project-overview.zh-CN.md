@@ -81,7 +81,7 @@ sequenceDiagram
   participant Dev as 开发者
   participant Script as scripts/local-dev.mjs
   participant API as Wrangler API :8787
-  participant Web as Vite Web :5173
+  participant Web as Vite Web :35173
   Dev->>Script: bun run dev
   Script->>Script: 准备本地配置、应用 D1 本地迁移
   Script->>API: 启动本地 API
@@ -90,7 +90,7 @@ sequenceDiagram
   Web-->>Dev: 提供浏览器工作区
 ```
 
-根 `package.json` 中 `dev` 指向 `dev:local`，再由 `scripts/local-dev.mjs start local` 编排准备与进程。默认本地 API 端口为 `8787`，Vite 为 `5173`。Vite 将 `/api`、`/mcp` 等请求代理到 API。此处描述的是本地开发 profile；demo、remote、纯 Web、桌面和移动端脚本的准备步骤各不相同。
+根 `package.json` 中 `dev` 指向 `dev:local`，再由 `scripts/local-dev.mjs start local` 编排准备与进程。默认本地 API 端口为 `8787`，Vite 为 `35173`。Vite 将 `/api`、`/mcp` 等请求代理到 API。此处描述的是本地开发 profile；demo、remote、纯 Web、桌面和移动端脚本的准备步骤各不相同。
 
 常用入口：
 

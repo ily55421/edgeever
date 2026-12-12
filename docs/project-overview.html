@@ -296,7 +296,7 @@
       <section id="startup" aria-labelledby="startup-title">
         <div class="section-head"><div><div class="section-index">03 / STARTUP</div><h2 id="startup-title">开发启动与客户端初始化</h2><p class="section-intro">本地开发的关键不是单独启动 Vite，而是先完成 API 和本地数据准备，再等待健康检查。</p></div></div>
         <div class="grid grid-2">
-          <article class="card"><span class="kicker">Local profile</span><h3><code>bun run dev</code></h3><ul><li>根脚本委托给 <code>scripts/local-dev.mjs</code></li><li>准备本地配置与 D1 迁移</li><li>启动 Wrangler API，默认 <code>:8787</code></li><li>等待 <code>/api/health</code>，然后启动 Vite <code>:5173</code></li></ul></article>
+          <article class="card"><span class="kicker">Local profile</span><h3><code>bun run dev</code></h3><ul><li>根脚本委托给 <code>scripts/local-dev.mjs</code></li><li>准备本地配置与 D1 迁移</li><li>启动 Wrangler API，默认 <code>:8787</code></li><li>等待 <code>/api/health</code>，然后启动 Vite <code>:35173</code></li></ul></article>
           <article class="card"><span class="kicker">Browser bootstrap</span><h3><code>index.html → main.tsx → App.tsx</code></h3><ul><li>初始化 i18n、主题、Query 与路由提供器</li><li>公开分享 / 表单与工作区路由分支</li><li>认证、登录或 MFA 后加载 <code>WorkspaceApp</code></li><li><code>createRepository(scope)</code> 按浏览器或桌面选择实现</li></ul></article>
         </div>
         <div style="height:12px"></div>

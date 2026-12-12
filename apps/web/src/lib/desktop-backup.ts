@@ -25,7 +25,7 @@ const createDevMockBackupState = (): DesktopBackupStatus => {
     lastRestoreAt: null,
     nextDueAt: nextMonth,
     pendingPublication: null,
-    target: { baseUrl: "http://localhost:5173", accountId: "dev-user" },
+    target: { baseUrl: "http://localhost:35173", accountId: "dev-user" },
     error: null,
     warning: null,
     importError: null,

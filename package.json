@@ -31,7 +31,7 @@
     "test:docker-release": "bun test scripts/docker-release.test.mjs scripts/prune-tcr-sha-tags.test.mjs scripts/docker-installer.test.mjs scripts/build-cloudflare-worker.test.mjs tests/storage-adapter.test.ts",
     "dev:remote": "concurrently -k -n api,web -c cyan,magenta \"bun run dev:api:remote\" \"bun run dev:web\"",
     "dev:api:remote": "bun scripts/run-wrangler.mjs dev --remote --port 8787",
-    "dev:web": "vite --config apps/web/vite.config.ts --host 127.0.0.1 --port 5173",
+    "dev:web": "vite --config apps/web/vite.config.ts --host 127.0.0.1 --port 35173",
     "dev:desktop": "concurrently -k -n web,desktop -c magenta,cyan \"bun run dev:web\" \"bun run --cwd apps/desktop dev\"",
     "dev:mobile": "bun scripts/mobile-dev.mjs",
     "dev:mobile:android": "bun scripts/mobile-dev.mjs run:android",

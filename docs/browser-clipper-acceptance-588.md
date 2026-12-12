@@ -14,7 +14,7 @@ Updated: 2026-10-18. Tracks [#588](https://github.com/tianma-if/edgeever/issues/
 - Chrome: 155.0.8059.80 installed; current repository build awaits loading.
 - ego lite: 0.6.0.12, source page reports Chrome/154.0.0.0; now loads current repository `apps/extension/dist`, ID `edmkendapkebphaoiiogflldcjllbmca`, with no runtime/manifest errors. The older development extension was replaced.
 - Edge: 155.0.4283.62; native extension UI shows `0.1.17` and the same development-path ID. HN/Xiaoyuzhou toolbar saves completed. Firefox 158.0 loads `dist-firefox` in an isolated temporary test profile.
-- Local instance: `http://127.0.0.1:8787`, Web `http://127.0.0.1:5173`; startup/health is recorded separately from successful clipping.
+- Local instance: `http://127.0.0.1:8787`, Web `http://127.0.0.1:35173`; startup/health is recorded separately from successful clipping.
 - Before clipping: 40 memos, 74 resources, one API token, 13 notebooks; clean only IDs created by this run.
 
 Live records span build iterations. Round twelve defines the latest targeted runtime checks and build boundaries; Firefox retains each historical build boundary. Building a new package does not retroactively extend runtime acceptance.

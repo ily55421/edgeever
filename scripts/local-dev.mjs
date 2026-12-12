@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { createLocalDevelopmentSession } from "./local-dev-auth.mjs";
 
 export const LOCAL_DEV_API_URL = "http://127.0.0.1:8787";
-export const LOCAL_DEV_WEB_URL = "http://127.0.0.1:5173";
+export const LOCAL_DEV_WEB_URL = "http://127.0.0.1:35173";
 export const LOCAL_DEV_STATE_PATH = ".wrangler/state";
 export const LOCAL_DEV_PROFILE_PATH = ".env.local-dev";
 
