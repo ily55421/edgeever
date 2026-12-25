@@ -1044,7 +1044,7 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
     getMobileSyncChanges: (cursor: number, limit = 100) =>
       request<MobileSyncChangesPage>(`/api/v1/sync/changes?cursor=${cursor}&limit=${limit}`),
 
-    createNotebook: (payload: { name: string; parentId?: string | null }) =>
+    createNotebook: (payload: { name: string; parentId?: string | null; section?: "notebook" | "wiki" }) =>
       request<NotebookResponse>("/api/v1/notebooks", {
         method: "POST",
         body: JSON.stringify(payload),

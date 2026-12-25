@@ -11,7 +11,7 @@ pub(crate) fn is_inbox_notebook(id: &str, slug: Option<&str>) -> bool {
 
 pub(crate) fn list_notebooks(database: &Connection) -> Result<Value, String> {
     let mut statement = database.prepare(
-        "SELECT n.id, n.parent_id, n.name, n.slug, n.icon, n.color, n.color_target, n.is_bold, n.icon_inverted, n.row_inverted, n.text_color, n.sort_order, n.created_at, n.updated_at,
+        "SELECT n.id, n.parent_id, n.name, n.slug, n.section, n.icon, n.color, n.color_target, n.is_bold, n.icon_inverted, n.row_inverted, n.text_color, n.sort_order, n.created_at, n.updated_at,
                 COUNT(CASE WHEN m.is_deleted = 0 THEN 1 END) AS memo_count,
                 MAX(CASE WHEN m.is_deleted = 0 THEN m.updated_at END) AS last_memo_updated_at,
                 n.id IN (SELECT entity_id FROM _edgeever_sidecar_outbox WHERE kind = 'notebook.create') AS pending_creation
@@ -22,6 +22,7 @@ pub(crate) fn list_notebooks(database: &Connection) -> Result<Value, String> {
         "id": row.get::<_, String>("id")?, "parentId": row.get::<_, Option<String>>("parent_id")?,
         "pendingCreation": row.get::<_, bool>("pending_creation")?,
         "name": row.get::<_, String>("name")?, "slug": row.get::<_, Option<String>>("slug")?,
+        "section": row.get::<_, String>("section")?,
         "icon": row.get::<_, Option<String>>("icon")?, "color": row.get::<_, Option<String>>("color")?,
         "colorTarget": row.get::<_, String>("color_target")?,
         "isBold": row.get::<_, i64>("is_bold")? != 0,
@@ -42,7 +43,7 @@ fn notebook_value(
     include_deleted: bool,
 ) -> Result<Value, String> {
     let mut statement = database.prepare(
-        "SELECT n.id, n.parent_id, n.name, n.slug, n.icon, n.color, n.color_target, n.is_bold, n.icon_inverted, n.row_inverted, n.text_color, n.sort_order, n.created_at, n.updated_at,
+        "SELECT n.id, n.parent_id, n.name, n.slug, n.section, n.icon, n.color, n.color_target, n.is_bold, n.icon_inverted, n.row_inverted, n.text_color, n.sort_order, n.created_at, n.updated_at,
                 COUNT(CASE WHEN m.is_deleted = 0 THEN 1 END) AS memo_count,
                 MAX(CASE WHEN m.is_deleted = 0 THEN m.updated_at END) AS last_memo_updated_at
            FROM notebooks n LEFT JOIN memos m ON m.notebook_id = n.id
@@ -51,6 +52,7 @@ fn notebook_value(
     statement.query_row(rusqlite::params![notebook_id, include_deleted as i64], |row| Ok(json!({
         "id": row.get::<_, String>("id")?, "parentId": row.get::<_, Option<String>>("parent_id")?,
         "name": row.get::<_, String>("name")?, "slug": row.get::<_, Option<String>>("slug")?,
+        "section": row.get::<_, String>("section")?,
         "icon": row.get::<_, Option<String>>("icon")?, "color": row.get::<_, Option<String>>("color")?,
         "colorTarget": row.get::<_, String>("color_target")?,
         "isBold": row.get::<_, i64>("is_bold")? != 0,
@@ -66,15 +68,28 @@ fn notebook_value(
 pub(crate) fn create_notebook(database: &Connection, params: &Value) -> Result<Value, String> {
     let name = string_param(params, "name")?;
     let parent_id = params.get("parentId").and_then(Value::as_str);
+    let requested_section = match params.get("section").and_then(Value::as_str) {
+        Some("wiki") => "wiki",
+        Some("notebook") | None => "notebook",
+        Some(_) => return Err("Invalid notebook section".to_owned()),
+    };
     let id = now_id("nb_local");
     let transaction = database.unchecked_transaction().map_err(|e| e.to_string())?;
-    transaction.execute("INSERT INTO notebooks (id, parent_id, name, slug, sort_order) VALUES (?1, ?2, ?3, ?4, ?5)", rusqlite::params![id, parent_id, name, name.to_lowercase().replace(' ', "-"), SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64]).map_err(|e| e.to_string())?;
+    let section = if let Some(pid) = parent_id {
+        let parent_section: String = transaction
+            .query_row("SELECT section FROM notebooks WHERE id = ?1 AND is_deleted = 0", [pid], |row| row.get(0))
+            .map_err(|e| e.to_string())?;
+        if parent_section == "wiki" { "wiki" } else { "notebook" }
+    } else {
+        requested_section
+    };
+    transaction.execute("INSERT INTO notebooks (id, parent_id, name, slug, section, sort_order) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", rusqlite::params![id, parent_id, name, name.to_lowercase().replace(' ', "-"), section, SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64]).map_err(|e| e.to_string())?;
     let notebook = notebook_value(&transaction, &id, true)?;
     enqueue_change(
         &transaction,
         "notebook.create",
         &id,
-        &json!({ "temporaryId": id, "name": name, "parentId": parent_id }),
+        &json!({ "temporaryId": id, "name": name, "parentId": parent_id, "section": section }),
     )?;
     transaction.commit().map_err(|e| e.to_string())?;
     Ok(notebook)
@@ -105,6 +120,22 @@ pub(crate) fn update_notebook(database: &Connection, params: &Value) -> Result<V
     }
     if params.get("parentId").is_some() {
         database.execute("UPDATE notebooks SET parent_id = ?1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?2 AND is_deleted = 0", rusqlite::params![params.get("parentId").and_then(Value::as_str), notebook_id]).map_err(|e| e.to_string())?;
+        if let Some(pid) = params.get("parentId").and_then(Value::as_str) {
+            if params.get("section").is_none() {
+                let parent_section: Option<String> = database
+                    .query_row("SELECT section FROM notebooks WHERE id = ?1 AND is_deleted = 0", [pid], |row| row.get(0))
+                    .optional()
+                    .map_err(|e| e.to_string())?;
+                if let Some(sec) = parent_section {
+                    let normalized = if sec == "wiki" { "wiki" } else { "notebook" };
+                    database.execute("UPDATE notebooks SET section = ?1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?2 AND is_deleted = 0", rusqlite::params![normalized, notebook_id]).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+    }
+    if let Some(section_val) = params.get("section") {
+        let section = section_val.as_str().filter(|s| *s == "notebook" || *s == "wiki").ok_or_else(|| "Invalid notebook section".to_owned())?;
+        database.execute("UPDATE notebooks SET section = ?1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?2 AND is_deleted = 0", rusqlite::params![section, notebook_id]).map_err(|e| e.to_string())?;
     }
     if let Some(sort_order) = params.get("sortOrder").and_then(Value::as_i64) {
         database.execute("UPDATE notebooks SET sort_order = ?1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?2 AND is_deleted = 0", rusqlite::params![sort_order, notebook_id]).map_err(|e| e.to_string())?;

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { globSync, readFileSync } from "node:fs";
 import { createSelfHostedStorageAdapter } from "./self-hosted-storage-adapter.ts";
-import { deleteNotebookRecord, isInboxNotebook, updateNotebookRecord } from "./notebook-service.ts";
+import { createNotebookRecord, deleteNotebookRecord, isInboxNotebook, listNotebooks, updateNotebookRecord } from "./notebook-service.ts";
 import { workspaceInboxId } from "./workspace-provisioning.ts";
 
 const actor = { actorType: "user", actorId: "usr_1" };
@@ -12,7 +12,7 @@ const createFixture = () => {
   sqlite.exec(`
     CREATE TABLE notebooks (
       id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, parent_id TEXT, name TEXT NOT NULL,
-      slug TEXT, icon TEXT, color TEXT, text_color TEXT, color_target TEXT NOT NULL DEFAULT 'icon', is_bold INTEGER NOT NULL DEFAULT 0, icon_inverted INTEGER NOT NULL DEFAULT 0, row_inverted INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0,
+      slug TEXT, section TEXT NOT NULL DEFAULT 'notebook', icon TEXT, color TEXT, text_color TEXT, color_target TEXT NOT NULL DEFAULT 'icon', is_bold INTEGER NOT NULL DEFAULT 0, icon_inverted INTEGER NOT NULL DEFAULT 0, row_inverted INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0,
       is_deleted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
       deleted_at TEXT
     );
@@ -59,7 +59,7 @@ describe("notebook identity", () => {
     const sqlite = new Database(":memory:");
     try {
       sqlite.exec("PRAGMA foreign_keys = ON");
-      for (const file of globSync("migrations/*.sql").sort().filter((file) => file.split("/").at(-1) < "0046")) {
+      for (const file of globSync("migrations/*.sql").sort().filter((file) => file.split(/[/\\]/).at(-1) < "0046")) {
         sqlite.exec(readFileSync(file, "utf8"));
       }
       sqlite.exec(`
@@ -93,7 +93,7 @@ describe("notebook identity", () => {
     const sqlite = new Database(":memory:");
     try {
       sqlite.exec("PRAGMA foreign_keys = ON");
-      for (const file of globSync("migrations/*.sql").sort().filter((file) => file.split("/").at(-1) < "0046")) {
+      for (const file of globSync("migrations/*.sql").sort().filter((file) => file.split(/[/\\]/).at(-1) < "0046")) {
         sqlite.exec(readFileSync(file, "utf8"));
       }
       sqlite.exec(`
@@ -179,7 +179,7 @@ describe("notebook identity", () => {
     const sqlite = new Database(":memory:");
     try {
       sqlite.exec("PRAGMA foreign_keys = ON");
-      for (const file of globSync("migrations/*.sql").sort().filter((file) => file.split("/").at(-1) < "0053")) {
+      for (const file of globSync("migrations/*.sql").sort().filter((file) => file.split(/[/\\]/).at(-1) < "0053")) {
         sqlite.exec(readFileSync(file, "utf8"));
       }
       sqlite.exec(`
@@ -300,7 +300,7 @@ describe("notebook appearance", () => {
     const sqlite = new Database(":memory:");
     try {
       sqlite.exec("PRAGMA foreign_keys = ON");
-      for (const file of globSync("migrations/*.sql").sort().filter(file => file.split("/").at(-1) < "0073")) {
+      for (const file of globSync("migrations/*.sql").sort().filter(file => file.split(/[/\\]/).at(-1) < "0073")) {
         sqlite.exec(readFileSync(file, "utf8"));
       }
       sqlite.exec("UPDATE notebooks SET icon = 'network', color = '#2563eb' WHERE id = 'nb_inbox'");
@@ -324,5 +324,22 @@ describe("notebook appearance", () => {
       expect(sqlite.query("SELECT COUNT(*) AS count FROM memos").get()).toEqual(memoCount);
       expect(sqlite.query("PRAGMA foreign_key_check").all()).toEqual([]);
     } finally { sqlite.close(); }
+  });
+});
+
+describe("notebook sections (wiki vs notebook)", () => {
+  test("creates wiki root and inherits wiki section on child notebooks", async () => {
+    const { sqlite, db } = createFixture();
+    try {
+      const wikiRoot = await createNotebookRecord(db, "ws_1", { name: "MySQL实战45讲", section: "wiki" }, actor);
+      expect(wikiRoot.section).toBe("wiki");
+      const wikiChapter = await createNotebookRecord(db, "ws_1", { name: "01-开篇词", parentId: wikiRoot.id }, actor);
+      expect(wikiChapter.section).toBe("wiki");
+      const listed = await listNotebooks(db, "ws_1");
+      expect(listed.find((item) => item.id === "nb_notes")?.section).toBe("notebook");
+      expect(listed.find((item) => item.id === wikiChapter.id)?.section).toBe("wiki");
+    } finally {
+      sqlite.close();
+    }
   });
 });

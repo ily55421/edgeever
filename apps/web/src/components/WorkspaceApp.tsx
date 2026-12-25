@@ -48,7 +48,7 @@ import {
 } from "@/lib/mobile-editor";
 import { cn } from "@/lib/utils";
 import { getDesktopQueryNetworkMode, isBrowserOffline, isBrowserOnline, isDesktopOfflineMode } from "@/lib/network-status";
-import { createDefaultDiagramDocument, createDefaultInfographicDocument, getBrowserTimeZone, hasPosterDocumentMarker, posterFallbackMarkdown, serializePosterDocument, createDefaultTableDocument, diagramFallbackMarkdown, getNotebookDescendantIds, getNotebookScopeIds, hasTableDocumentMarker, infographicFallbackMarkdown, markdownToDoc, parseDiagramDocument, parseInfographicDocument, parseTableDocument, serializeDiagramDocument, serializeInfographicDocument, serializeTableDocument, tableFallbackMarkdown, type NoteCreateKind, type Notebook, type AuthUser, type MemoSummary, type MemoDetail, type MemoTemplate as SavedMemoTemplate, getMemoDisplayTitle } from "@edgeever/shared";
+import { createDefaultDiagramDocument, createDefaultInfographicDocument, getBrowserTimeZone, hasPosterDocumentMarker, posterFallbackMarkdown, serializePosterDocument, createDefaultTableDocument, diagramFallbackMarkdown, getNotebookDescendantIds, getNotebookScopeIds, hasTableDocumentMarker, infographicFallbackMarkdown, markdownToDoc, parseDiagramDocument, parseInfographicDocument, parseTableDocument, serializeDiagramDocument, serializeInfographicDocument, serializeTableDocument, tableFallbackMarkdown, type NoteCreateKind, type Notebook, type NotebookSection, type AuthUser, type MemoSummary, type MemoDetail, type MemoTemplate as SavedMemoTemplate, getMemoDisplayTitle } from "@edgeever/shared";
 import { toggleMobileMemoSelection } from "@edgeever/shared/mobile-ui";
 import type {
   Pane,
@@ -129,6 +129,7 @@ import { useNoteProse } from "@/hooks/useNoteProse";
 import { useWorkspacePreferences } from "@/hooks/useWorkspacePreferences";
 import { useWorkspaceSelection } from "@/hooks/useWorkspaceSelection";
 import { useMemoLinkNavigation } from "@/hooks/useMemoLinkNavigation";
+import { SUMMARY_ANALYSIS_TAG } from "@/lib/summary-analysis";
 import { useMemoSelectionReconciliation } from "@/hooks/useMemoSelectionReconciliation";
 import { useNotebookSelectionReconciliation } from "@/hooks/useNotebookSelectionReconciliation";
 import { useWorkspaceQueuedSync } from "@/hooks/useWorkspaceQueuedSync";
@@ -1348,18 +1349,20 @@ export const WorkspaceApp = ({
 
   const revealCreatedMemo = (memo: MemoDetail) => {
     const targetNotebookId = memo.notebookId;
+    const keepSummaryAnalysis = selectedTag === SUMMARY_ANALYSIS_TAG && memo.tags.includes(SUMMARY_ANALYSIS_TAG);
     const isStructuredNote = Boolean(parseDiagramDocument(memo.contentMarkdown) || parseTableDocument(memo.contentMarkdown) || parseInfographicDocument(memo.contentMarkdown) || hasPosterDocumentMarker(memo.contentMarkdown));
 
     setMemoView("notebook");
     setSearch("");
-    setSelectedTag(null);
+    setSelectedTag(keepSummaryAnalysis ? SUMMARY_ANALYSIS_TAG : null);
     // A newly created memo is not pinned or otherwise guaranteed to match
     // the active list filter. Leave filtered views so the selected memo
     // remains visible instead of the list effect falling back to its first
     // item (for example, the currently pinned memo).
     setMemoFilterMode("all");
-    if (targetNotebookId !== selectedNotebookId) {
-      setSelectedNotebookId(targetNotebookId);
+    const visibleNotebookId = keepSummaryAnalysis ? null : targetNotebookId;
+    if (visibleNotebookId !== selectedNotebookId) {
+      setSelectedNotebookId(visibleNotebookId);
     }
     cacheMemoDetail(queryClient, memo, "notebook");
     updateMemoSummaryInLists(queryClient, memoToSummary(memo));
@@ -1725,8 +1728,10 @@ export const WorkspaceApp = ({
     }
   }, [selectedNotebook?.id, selectionMoveNotebookOptions, selectionMoveTargetNotebookId]);
 
-  const handleCreateNotebook = (parentId?: string | null) => {
-    setNotebookNameDialog({ mode: "create", parentId: parentId ?? null });
+  const handleCreateNotebook = (parentId?: string | null, section?: NotebookSection) => {
+    const parent = parentId ? notebooks.find((item) => item.id === parentId) : null;
+    const resolvedSection = parent?.section ?? section ?? "notebook";
+    setNotebookNameDialog({ mode: "create", parentId: parentId ?? null, section: resolvedSection });
   };
 
   const handleRenameNotebook = (notebook: Notebook) => {
@@ -1745,7 +1750,11 @@ export const WorkspaceApp = ({
 
     if (notebookNameDialog.mode === "create") {
       createNotebookMutation.mutate(
-        { name: trimmedName, parentId: notebookNameDialog.parentId },
+        {
+          name: trimmedName,
+          parentId: notebookNameDialog.parentId,
+          ...(notebookNameDialog.section ? { section: notebookNameDialog.section } : {}),
+        },
         { onSuccess: () => setNotebookNameDialog(null) }
       );
       return;
@@ -1861,6 +1870,7 @@ export const WorkspaceApp = ({
 
   const handleCreateMemo = (kind?: NoteCreateKind) => {
     const targetNotebookId = createMemoNotebookId;
+    const tags = selectedTag === SUMMARY_ANALYSIS_TAG ? [SUMMARY_ANALYSIS_TAG] : [];
 
     if (!targetNotebookId || memoView === "trash") {
       return;
@@ -1880,7 +1890,7 @@ export const WorkspaceApp = ({
       void import("@/lib/poster-design/templates").then(async ({ buildPosterDesign, posterTemplateSampleCopy }) => {
         const zh = prefersChineseContent(i18n.language);
         const poster = await buildPosterDesign({ id: "folio", ...posterTemplateSampleCopy("folio", zh), width: 1080, height: 1440, zh });
-        createMemoMutation.mutate({ notebookId: targetNotebookId, title: t("poster.name"), contentJson: markdownToDoc(posterFallbackMarkdown(poster)), contentMarkdown: serializePosterDocument(poster), tags: [] });
+        createMemoMutation.mutate({ notebookId: targetNotebookId, title: t("poster.name"), contentJson: markdownToDoc(posterFallbackMarkdown(poster)), contentMarkdown: serializePosterDocument(poster), tags });
       }).catch(() => {
         createMemoInFlightRef.current = false;
         clearPendingCreatedMemo();
@@ -1896,7 +1906,7 @@ export const WorkspaceApp = ({
         title: t("infographic.name"),
         contentJson: markdownToDoc(infographicFallbackMarkdown(infographic)),
         contentMarkdown: serializeInfographicDocument(infographic),
-        tags: [],
+        tags,
       });
       return;
     }
@@ -1915,12 +1925,12 @@ export const WorkspaceApp = ({
         title: t("structuredTable.name"),
         contentJson: markdownToDoc(tableFallbackMarkdown(table)),
         contentMarkdown: serializeTableDocument(table),
-        tags: [],
+        tags,
       });
       return;
     }
     if (!kind) {
-      createMemoMutation.mutate({ notebookId: targetNotebookId, title: "", contentMarkdown: "", tags: [] });
+      createMemoMutation.mutate({ notebookId: targetNotebookId, title: "", contentMarkdown: "", tags });
       return;
     }
     const seed = createDefaultDiagramDocument(kind, {
@@ -1948,7 +1958,7 @@ export const WorkspaceApp = ({
       title: kind === "mind-map" ? t("diagram.mindMap") : kind === "architecture" ? t("diagram.architecture") : t("diagram.flowchart"),
       contentJson: markdownToDoc(diagramFallbackMarkdown(diagram)),
       contentMarkdown: serializeDiagramDocument(diagram),
-      tags: [],
+      tags,
     });
     // The layout module ships with the lazily loaded diagram editor. If it
     // cannot load, keep the starter geometry rather than failing the note.
@@ -2033,6 +2043,7 @@ export const WorkspaceApp = ({
       notebookId,
       payload: {
         parentId: position === "inside" ? target.id : target.parentId,
+        section: target.section ?? "notebook",
         sortOrder: position === "inside" ? Date.now() : getNotebookDropSortOrder(notebooks, target, position),
       },
     });
@@ -2395,6 +2406,18 @@ export const WorkspaceApp = ({
     setCreatedMemoEditId(null);
     setSelectedMemoId(null);
     setActivePane("memos");
+  };
+
+  const handleSelectSummaryAnalysis = (memoId?: string) => {
+    handleSelectTag(SUMMARY_ANALYSIS_TAG);
+    setSearch("");
+    setMemoFilterMode("all");
+    if (memoId) {
+      focusDetachedMemo(memoId);
+      pendingQuickSwitcherMemoIdRef.current = memoId;
+      setSelectedMemoId(memoId);
+      setActivePane("editor");
+    }
   };
 
   const handleMobileSearch = useCallback(() => {
@@ -3307,6 +3330,9 @@ export const WorkspaceApp = ({
                   authRequired={authRequired}
                   user={user}
                   selectedNotebookId={selectedNotebookId}
+                  selectedTag={selectedTag}
+                  selectedMemoId={selectedMemoId}
+                  onSelectSummaryAnalysis={handleSelectSummaryAnalysis}
                   view={memoView}
                   canCreateMemo={canCreateMemo}
                   isCreatingMemo={createMemoMutation.isPending}

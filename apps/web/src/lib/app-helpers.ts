@@ -1,4 +1,4 @@
-import type { MemoSummary, Notebook } from "@edgeever/shared";
+import type { MemoSummary, Notebook, NotebookSection } from "@edgeever/shared";
 import { DEFAULT_MEMO_TITLE } from "@edgeever/shared";
 import { getMobileNotebookSearchVisibleIds } from "@edgeever/shared/mobile-ui";
 import type { MemoFilterMode, MemoSortMode } from "@edgeever/client";
@@ -63,7 +63,7 @@ export type NotebookContextMenuState = { notebook: NotebookNode; x: number; y: n
 export type MemoDeleteConfirmation = { kind: "single" | "bulk"; memoIds: string[]; permanent: boolean };
 
 export type NotebookNameDialogState =
-  | { mode: "create"; parentId: string | null }
+  | { mode: "create"; parentId: string | null; section?: NotebookSection }
   | { mode: "rename"; notebook: Notebook };
 
 export type AppNoticeDialogState = { title: string; description: string };
@@ -162,6 +162,7 @@ export const MEMO_SORT_STORAGE_KEY = "edgeever.memoSort";
 export const NOTEBOOK_SORT_STORAGE_KEY = "edgeever.notebookSort";
 export const NOTEBOOK_TREE_COLLAPSED_IDS_STORAGE_KEY = "edgeever.notebookTreeCollapsedIds:v1";
 export const NOTEBOOK_SECTION_COLLAPSED_STORAGE_KEY = "edgeever.notebookSectionCollapsed";
+export const WIKI_SECTION_COLLAPSED_STORAGE_KEY = "edgeever.wikiSectionCollapsed";
 export const SHORTCUT_SETTINGS_STORAGE_KEY = "edgeever.shortcutSettings";
 export const DEFAULT_MEMO_LIST_WIDTH_PX = 360;
 export const MIN_MEMO_LIST_WIDTH_PX = 300;
@@ -627,6 +628,22 @@ export const readNotebookSectionCollapsedPreference = () => {
 export const writeNotebookSectionCollapsedPreference = (collapsed: boolean) => {
   try {
     window.localStorage.setItem(NOTEBOOK_SECTION_COLLAPSED_STORAGE_KEY, collapsed ? "true" : "false");
+  } catch {
+    // Local storage can be unavailable in private or restricted browser contexts.
+  }
+};
+
+export const readWikiSectionCollapsedPreference = () => {
+  try {
+    return window.localStorage.getItem(WIKI_SECTION_COLLAPSED_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+};
+
+export const writeWikiSectionCollapsedPreference = (collapsed: boolean) => {
+  try {
+    window.localStorage.setItem(WIKI_SECTION_COLLAPSED_STORAGE_KEY, collapsed ? "true" : "false");
   } catch {
     // Local storage can be unavailable in private or restricted browser contexts.
   }

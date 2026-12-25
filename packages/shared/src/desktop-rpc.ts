@@ -1,5 +1,5 @@
 import type { TableSyncBase } from "./table-sync";
-import type { MemoDetail, MemoSummary, MemoTemplate, Notebook, ResourceListItem, ResourceStorageSummary } from "./types";
+import type { MemoDetail, MemoSummary, MemoTemplate, Notebook, NotebookSection, ResourceListItem, ResourceStorageSummary } from "./types";
 import type { TiptapDoc } from "./content";
 
 export const DESKTOP_SIDECAR_PROTOCOL_VERSION = 2;
@@ -150,8 +150,8 @@ export type DesktopRpcResponses = {
 
 export type DesktopRpcParams = {
   "notebook.list": Record<string, never>;
-  "notebook.create": { name: string; parentId?: string | null };
-  "notebook.update": { notebookId: string; name?: string; parentId?: string | null; sortOrder?: number };
+  "notebook.create": { name: string; parentId?: string | null; section?: NotebookSection };
+  "notebook.update": { notebookId: string; name?: string; parentId?: string | null; sortOrder?: number; section?: NotebookSection };
   "notebook.delete": { notebookId: string };
   "notebook.trash": { notebookId: string };
   "notebook.restore": { notebookId: string };

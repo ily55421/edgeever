@@ -545,7 +545,7 @@ const syncOutboxItem = async (item: DesktopOutboxItem, stagedRewrites: StagedRes
   }
 
   if (item.kind === "notebook.create") {
-    const data = await api.createNotebook({ name: String(payload.name ?? ""), parentId: typeof payload.parentId === "string" ? payload.parentId : null });
+    const data = await api.createNotebook({ name: String(payload.name ?? ""), parentId: typeof payload.parentId === "string" ? payload.parentId : null, ...(payload.section === "wiki" || payload.section === "notebook" ? { section: payload.section } : {}) });
     await acknowledge(item, undefined, data.notebook);
     return data.notebook;
   }
@@ -554,6 +554,7 @@ const syncOutboxItem = async (item: DesktopOutboxItem, stagedRewrites: StagedRes
     const data = await api.updateNotebook(String(payload.notebookId ?? item.entityId), {
       name: typeof payload.name === "string" ? payload.name : undefined,
       parentId: Object.prototype.hasOwnProperty.call(payload, "parentId") ? (typeof payload.parentId === "string" ? payload.parentId : null) : undefined,
+      section: payload.section === "wiki" || payload.section === "notebook" ? payload.section : undefined,
       sortOrder: typeof payload.sortOrder === "number" ? payload.sortOrder : undefined,
       icon: payload.icon === null || typeof payload.icon === "string" ? payload.icon : undefined,
       color: payload.color === null || typeof payload.color === "string" ? payload.color : undefined,

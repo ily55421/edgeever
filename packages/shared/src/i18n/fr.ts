@@ -655,7 +655,10 @@ export const fr = {
       renameDescription: "Les modifications sont immédiatement synchronisées dans l'arborescence des carnets.",
       nameLabel: "Nom",
       namePlaceholder: "Nom du carnet",
-      createSubmit: "Créer"
+      createSubmit: "Créer",
+      createWikiTitle: "Nouveau Wiki",
+      createWikiDescription: "Créez un nouveau Wiki pour organiser vos documents structurés.",
+      wikiNamePlaceholder: "Nom du Wiki"
     }
   },
   login: {
@@ -1116,6 +1119,11 @@ export const fr = {
     expandSidebar: "Développer le volet des carnets",
     collapseNotebooks: "Réduire les carnets",
     expandNotebooks: "Développer les carnets",
+    wikis: "Wiki",
+    newWiki: "Nouveau Wiki",
+    collapseWikis: "Réduire Wiki",
+    expandWikis: "Développer Wiki",
+    wikiEmpty: "Aucun Wiki pour le moment",
     trash: "Corbeille",
     emptyTrash: "Vider la corbeille",
     empty: "Vide",
@@ -2970,6 +2978,24 @@ export const fr = {
     expand: "Développer l'aperçu",
     previous: "PDF précédent",
     next: "PDF suivant"
+  },
+  summaryAnalysis: {
+    title: "Analyse des synthèses",
+    expand: "Développer l’analyse des synthèses",
+    collapse: "Réduire l’analyse des synthèses",
+    empty: "Aucune synthèse pour le moment. Choisissez « Associer à l’analyse des synthèses » dans le menu d’actions supplémentaires d’une note pour l’ajouter. La note d’origine reste dans le dossier du cours.",
+    noResults: "Aucune synthèse correspondante",
+    retry: "Échec du chargement. Cliquez pour réessayer",
+    loadMore: "Charger plus",
+    linkAction: "Associer à l’analyse des synthèses",
+    context: "Synthèses de plusieurs cours"
+  },
+  htmlViewer: {
+    previewLabel: "Aperçu HTML : {{filename}}",
+    openPreview: "Ouvrir l’aperçu HTML",
+    loading: "Chargement de l’aperçu HTML…",
+    previewTooLarge: "Le fichier HTML est trop volumineux. Téléchargez-le pour le consulter",
+    unavailable: "Impossible d’afficher l’aperçu de ce fichier HTML. Téléchargez-le pour le consulter"
   },
   wordViewer: {
     loading: "Chargement de l'aperçu Word…",

@@ -21,9 +21,12 @@ import {
 import { AI_MODEL_OUTPUT_BUDGET_LIMITS, type AiModelOutputBudgetField } from "./ai-output-budgets";
 import { AI_MODEL_CAPABILITY_MAX_TOKENS, AI_MODEL_CAPABILITY_SOURCES } from "./ai-model-capabilities";
 
+export const NotebookSectionSchema = z.enum(["notebook", "wiki"]);
+
 export const NotebookCreateSchema = z.object({
   name: z.string().trim().min(1).max(80),
   parentId: z.string().trim().min(1).nullable().optional(),
+  section: NotebookSectionSchema.optional(),
 });
 
 export const NotebookUpdateSchema = z.object({
@@ -37,6 +40,7 @@ export const NotebookUpdateSchema = z.object({
   isBold: z.boolean().optional(),
   iconInverted: z.boolean().optional(),
   rowInverted: z.boolean().optional(),
+  section: NotebookSectionSchema.optional(),
 });
 
 export const MemoCreateSchema = z.object({

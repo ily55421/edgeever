@@ -655,7 +655,10 @@ export const es = {
       "renameDescription": "Los cambios se sincronizan de inmediato con el árbol de libretas.",
       "nameLabel": "Nombre",
       "namePlaceholder": "Nombre de la libreta",
-      "createSubmit": "Crear"
+      "createSubmit": "Crear",
+      "createWikiTitle": "Nuevo Wiki",
+      "createWikiDescription": "Crea un nuevo Wiki para organizar documentación estructurada.",
+      "wikiNamePlaceholder": "Nombre del Wiki"
     }
   },
   "login": {
@@ -1116,6 +1119,11 @@ export const es = {
     "expandSidebar": "Expandir panel de libretas",
     "collapseNotebooks": "Contraer libretas",
     "expandNotebooks": "Expandir libretas",
+    "wikis": "Wiki",
+    "newWiki": "Nuevo Wiki",
+    "collapseWikis": "Contraer Wiki",
+    "expandWikis": "Expandir Wiki",
+    "wikiEmpty": "Aún no hay Wiki",
     "trash": "Papelera",
     "emptyTrash": "Vaciar papelera",
     "empty": "Vaciar",
@@ -2970,6 +2978,24 @@ export const es = {
     "expand": "Desplegar vista previa",
     "previous": "PDF anterior",
     "next": "PDF siguiente"
+  },
+  "summaryAnalysis": {
+    "title": "Análisis de resúmenes",
+    "expand": "Expandir el análisis de resúmenes",
+    "collapse": "Contraer el análisis de resúmenes",
+    "empty": "Aún no hay resúmenes. Elige «Vincular al análisis de resúmenes» en el menú de más opciones de una nota para añadir un resumen. La nota original permanecerá en la carpeta del curso.",
+    "noResults": "No se encontraron resúmenes coincidentes",
+    "retry": "No se pudo cargar. Haz clic para reintentar",
+    "loadMore": "Cargar más",
+    "linkAction": "Vincular al análisis de resúmenes",
+    "context": "Resúmenes de varios cursos"
+  },
+  "htmlViewer": {
+    "previewLabel": "Vista previa de HTML: {{filename}}",
+    "openPreview": "Abrir vista previa de HTML",
+    "loading": "Cargando vista previa de HTML…",
+    "previewTooLarge": "El archivo HTML es demasiado grande. Descárgalo para verlo",
+    "unavailable": "No se puede previsualizar este archivo HTML. Descárgalo para verlo"
   },
   "wordViewer": {
     "loading": "Cargando vista previa de Word…",

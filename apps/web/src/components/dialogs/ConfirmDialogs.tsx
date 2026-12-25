@@ -5,14 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import type { Notebook } from "@edgeever/shared";
+import type { Notebook, NotebookSection } from "@edgeever/shared";
 
 // Types derived from App.tsx
 export type MemoDeleteConfirmation = { kind: "single" | "bulk"; memoIds: string[]; permanent: boolean };
 export type NotebookNameDialogState =
-  | { mode: "create"; parentId: string | null }
+  | { mode: "create"; parentId: string | null; section?: NotebookSection }
   | { mode: "rename"; notebook: Notebook };
-
 export const AppConfirmDialog = ({
   cancelLabel,
   confirmLabel,
@@ -133,7 +132,10 @@ export const NotebookNameDialog = ({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const trimmedName = name.trim();
   const unchanged = dialog.mode === "rename" && trimmedName === dialog.notebook.name;
-  const title = dialog.mode === "create" ? t("dialogs.notebookName.createTitle") : t("dialogs.notebookName.renameTitle");
+  const isWikiCreate = dialog.mode === "create" && dialog.section === "wiki" && dialog.parentId === null;
+  const title = dialog.mode === "create"
+    ? t(isWikiCreate ? "dialogs.notebookName.createWikiTitle" : "dialogs.notebookName.createTitle")
+    : t("dialogs.notebookName.renameTitle");
   const submitLabel = dialog.mode === "create" ? t("dialogs.notebookName.createSubmit") : t("common.save");
 
   useEffect(() => {
@@ -165,7 +167,9 @@ export const NotebookNameDialog = ({
                 {title}
               </DialogTitle>
               <DialogDescription className="mt-1 text-xs leading-5 text-slate-500">
-                {dialog.mode === "create" ? t("dialogs.notebookName.createDescription") : t("dialogs.notebookName.renameDescription")}
+                {dialog.mode === "create"
+                  ? t(isWikiCreate ? "dialogs.notebookName.createWikiDescription" : "dialogs.notebookName.createDescription")
+                  : t("dialogs.notebookName.renameDescription")}
               </DialogDescription>
             </div>
           </DialogHeader>
@@ -180,7 +184,7 @@ export const NotebookNameDialog = ({
               value={name}
               disabled={isSaving}
               maxLength={80}
-              placeholder={t("dialogs.notebookName.namePlaceholder")}
+              placeholder={t(isWikiCreate ? "dialogs.notebookName.wikiNamePlaceholder" : "dialogs.notebookName.namePlaceholder")}
               onChange={(event) => setName(event.target.value)}
             />
           </div>

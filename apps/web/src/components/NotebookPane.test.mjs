@@ -123,7 +123,7 @@ describe("NotebookPane tree expansion persistence", () => {
 
     expect(source).toContain("readNotebookTreeCollapsedIdsPreference");
     expect(source).toContain("writeNotebookTreeCollapsedIdsPreference(collapsedNotebookIds)");
-    expect(source).toContain("collapsedNotebookIds={collapsedNotebookIds}");
+    expect(source).toContain("collapsedNotebookIds={visibleCollapsedIds}");
     expect(treeItemSource).toContain("const open = !collapsedNotebookIds.has(node.id)");
     expect(treeItemSource).not.toContain("const [open, setOpen] = useState(true)");
     expect(treeItemSource).not.toContain("if (hasSelectedDescendant) {");
@@ -138,9 +138,9 @@ describe("NotebookPane tree expansion persistence", () => {
     expect(source).toContain("writeNotebookSectionCollapsedPreference(notebookSectionCollapsed)");
     expect(source).toContain("data-notebook-section-toggle");
     expect(source).toContain('t(notebookSectionCollapsed ? "notebookPane.expandNotebooks" : "notebookPane.collapseNotebooks")');
-    expect(source).toContain("{notebookSectionCollapsed ? null : isLoading ? (");
+    expect(source).toContain("{notebooksCollapsed ? null : isLoading ? (");
     expect(source).toContain("setNotebookSectionCollapsed(false)");
-    expect(source).toContain("collapsible={!isLoading && tree.length > 0}");
+    expect(source).toContain("collapsible={!searchActive && !isLoading && tree.length > 0}");
 
     for (const catalog of catalogs) {
       expect(catalog).toContain("collapseNotebooks:");
@@ -180,12 +180,6 @@ describe("NotebookPane client downloads", () => {
   });
 });
 
-const CLICK_GUARD = `                      aria-disabled="true"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                      }}`;
-
-
 describe("NotebookTreeItem inbox delete affordance", () => {
   test("explains why the starter Inbox notebook has no working delete action", () => {
     const treeItemSource = readFileSync(new URL("./NotebookTreeItem.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -200,8 +194,8 @@ describe("NotebookTreeItem inbox delete affordance", () => {
     expect(treeItemSource).not.toContain('title={t("notebookTree.inboxDeleteHint")}');
     expect(treeItemSource.split('t("notebookTree.inboxDeleteHint")').length - 1).toBe(2);
 
-    // 两个菜单各一份：行内操作菜单 + 右键菜单
-    expect(treeItemSource).toContain(CLICK_GUARD);
+    // 浮层操作菜单统一拦截点击，右键菜单保留独立说明。
+    expect(treeItemSource).toContain('<DropdownMenuContent align="end" className="w-44" onClick={(event) => event.stopPropagation()}>');
     expect(treeItemSource).toContain('<ContextMenuSeparator className="my-1 h-px bg-slate-100" />\n              <div');
 
     for (const catalog of catalogs) {
@@ -217,5 +211,36 @@ describe("SidebarTrashShortcut", () => {
     expect(trashShortcut).toBeDefined();
     expect(trashShortcut).toContain('t("notebookPane.emptyTrash")');
     expect(trashShortcut).not.toContain("{!active && (");
+  });
+});
+
+describe("NotebookPane wiki section", () => {
+  test("renders a dedicated wiki root section beside notebooks with independent collapse state", () => {
+    expect(source).toContain("readWikiSectionCollapsedPreference");
+    expect(source).toContain("writeWikiSectionCollapsedPreference(wikiSectionCollapsed)");
+    expect(source).toContain('data-wiki-section-header');
+    expect(readFileSync(new URL("./NotebookVirtualTree.tsx", import.meta.url), "utf8")).toContain('data-wiki-tree');
+    expect(source).toContain('t("notebookPane.wikis")');
+    expect(source).toContain('onCreateNotebook(null, "wiki")');
+    expect(source).toContain('t(wikiSectionCollapsed ? "notebookPane.expandWikis" : "notebookPane.collapseWikis")');
+  });
+});
+
+describe("NotebookPane pinned root sections", () => {
+  test("keeps root section headers outside per-section scroll containers", () => {
+    const summarySource = readFileSync(new URL("./SummaryAnalysisSection.tsx", import.meta.url), "utf8");
+
+    expect(readFileSync(new URL("./NotebookVirtualTree.tsx", import.meta.url), "utf8")).toContain(
+      "if (!virtualizer.scrollElement) forceRender();"
+    );
+    expect(source).toContain("data-notebook-sections");
+    expect(source).toContain("data-notebook-section-scroll");
+    expect(source.match(/scrollRef=\{notebookScrollRef\}/g)?.length).toBe(1);
+    expect(source.match(/scrollRef=\{wikiScrollRef\}/g)?.length).toBe(1);
+    expect(source).toContain("const wikiScrollRef = useRef<HTMLDivElement | null>(null);");
+    expect(source).toContain("if (wikiScrollRef.current) wikiScrollRef.current.scrollTop = 0;");
+    expect(source).toContain('closest<HTMLDivElement>("[data-notebook-section-scroll]")');
+    expect(summarySource).toContain("flex min-h-0 flex-col");
+    expect(summarySource).toContain("overflow-y-auto overflow-x-hidden pl-3");
   });
 });

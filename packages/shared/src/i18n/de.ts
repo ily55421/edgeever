@@ -655,7 +655,10 @@ export const de = {
       "renameDescription": "Änderungen werden sofort mit dem Notizbuchbaum synchronisiert.",
       "nameLabel": "Name",
       "namePlaceholder": "Notizbuchname",
-      "createSubmit": "Erstellen"
+      "createSubmit": "Erstellen",
+      "createWikiTitle": "Neues Wiki",
+      "createWikiDescription": "Erstelle ein neues Wiki für strukturierte Dokumentation.",
+      "wikiNamePlaceholder": "Wiki-Name"
     }
   },
   "login": {
@@ -1116,6 +1119,11 @@ export const de = {
     "expandSidebar": "Notizbuchleiste ausklappen",
     "collapseNotebooks": "Notizbücher einklappen",
     "expandNotebooks": "Notizbücher ausklappen",
+    "wikis": "Wiki",
+    "newWiki": "Neues Wiki",
+    "collapseWikis": "Wiki einklappen",
+    "expandWikis": "Wiki ausklappen",
+    "wikiEmpty": "Noch kein Wiki",
     "trash": "Papierkorb",
     "emptyTrash": "Papierkorb leeren",
     "empty": "Leer",
@@ -2970,6 +2978,24 @@ export const de = {
     "expand": "Vorschau ausklappen",
     "previous": "Vorherige PDF",
     "next": "Nächste PDF"
+  },
+  "summaryAnalysis": {
+    "title": "Analyse von Zusammenfassungen",
+    "expand": "Analyse von Zusammenfassungen ausklappen",
+    "collapse": "Analyse von Zusammenfassungen einklappen",
+    "empty": "Noch keine Zusammenfassungen. Wählen Sie im Menü für weitere Aktionen einer Notiz „Mit der Analyse von Zusammenfassungen verknüpfen“, um sie hinzuzufügen. Die ursprüngliche Notiz bleibt im Kursordner.",
+    "noResults": "Keine passenden Zusammenfassungen gefunden",
+    "retry": "Laden fehlgeschlagen. Klicken Sie, um es erneut zu versuchen",
+    "loadMore": "Mehr laden",
+    "linkAction": "Mit der Analyse von Zusammenfassungen verknüpfen",
+    "context": "Kursübergreifende Zusammenfassungen"
+  },
+  "htmlViewer": {
+    "previewLabel": "HTML-Vorschau: {{filename}}",
+    "openPreview": "HTML-Vorschau öffnen",
+    "loading": "HTML-Vorschau wird geladen…",
+    "previewTooLarge": "Die HTML-Datei ist zu groß. Laden Sie sie herunter, um sie anzusehen",
+    "unavailable": "Diese HTML-Datei kann nicht in der Vorschau angezeigt werden. Laden Sie sie herunter, um sie anzusehen"
   },
   "wordViewer": {
     "loading": "Word-Vorschau wird geladen…",

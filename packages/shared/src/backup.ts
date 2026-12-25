@@ -113,6 +113,7 @@ export const JsonBackupNotebookSchema = z.object({
   icon: z.string().nullable(),
   color: z.string().nullable(),
   textColor: z.string().nullable().optional(),
+  section: z.enum(["notebook", "wiki"]).optional(),
   colorTarget: z.enum(["icon", "name", "both"]).optional(),
   isBold: z.boolean().optional(),
   iconInverted: z.boolean().optional(),

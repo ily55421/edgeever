@@ -1,3 +1,4 @@
+import { SUMMARY_ANALYSIS_TAG } from "@/lib/summary-analysis";
 import {
   lazy,
   Suspense,
@@ -568,8 +569,9 @@ export const MemoListPane = ({
   const canToggleVisibleMemoSelection = visibleMemoIds.length > 0;
   const visibleSelectionToggleLabel = allVisibleMemosSelected ? t("memoList.selectedListNone") : t("memoList.selectedListAll");
 
-  const listTitle = view === "trash" ? t("memoList.trash") : selectedTag ? `#${selectedTag}` : notebook?.name ?? t("memoList.allMemos");
-  const listContextLabel = view === "trash" ? t("memoList.deletedMemos") : selectedTag ? t("memoList.tagFilter") : notebook ? t("memoList.currentNotebook") : t("memoList.allNotebooks");
+  const summaryAnalysisView = selectedTag === SUMMARY_ANALYSIS_TAG;
+  const listTitle = view === "trash" ? t("memoList.trash") : summaryAnalysisView ? t("summaryAnalysis.title") : selectedTag ? `#${selectedTag}` : notebook?.name ?? t("memoList.allMemos");
+  const listContextLabel = view === "trash" ? t("memoList.deletedMemos") : summaryAnalysisView ? t("summaryAnalysis.context") : selectedTag ? t("memoList.tagFilter") : notebook ? t("memoList.currentNotebook") : t("memoList.allNotebooks");
   const visibleCount = `${memos.length}${memos.length !== totalMemoCount ? ` / ${totalMemoCount}` : ""}`;
   const listCountLabel = view === "trash"
     ? t("memoList.deletedCount", { count: visibleCount })
@@ -1438,7 +1440,7 @@ export const MemoListPane = ({
               {searchActive
                 ? t("memoList.searchResults", { count: totalMemoCount })
                 : t("memoList.constrainedCount", {
-                    label: selectedTag ? `#${selectedTag}` : t("memoList.filterConstraint", { label: activeFilterLabel }),
+                    label: summaryAnalysisView ? t("summaryAnalysis.title") : selectedTag ? `#${selectedTag}` : t("memoList.filterConstraint", { label: activeFilterLabel }),
                     count: totalMemoCount,
                   })}
             </span>

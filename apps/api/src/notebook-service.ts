@@ -1,4 +1,4 @@
-import type { Notebook, NotebookCreateInput, NotebookUpdateInput } from "@edgeever/shared";
+import type { Notebook, NotebookCreateInput, NotebookSection, NotebookUpdateInput } from "@edgeever/shared";
 import type { AuditActor } from "./api-context";
 import { AppError } from "./app-error";
 import { auditStatement } from "./audit";
@@ -19,6 +19,7 @@ export type NotebookRow = {
   parent_id: string | null;
   name: string;
   slug: string | null;
+  section?: NotebookSection;
   icon: string | null;
   color: string | null;
   text_color?: string | null;
@@ -38,6 +39,7 @@ export const mapNotebook = (row: NotebookRow): Notebook => ({
   parentId: row.parent_id,
   name: row.name,
   slug: row.slug,
+  section: row.section === "wiki" ? "wiki" : "notebook",
   icon: row.icon,
   color: row.color,
   textColor: row.text_color ?? null,
@@ -57,6 +59,7 @@ export const notebookSelectSql = (tail: string) => `
          n.parent_id,
          n.name,
          n.slug,
+         n.section,
          n.icon,
          n.color,
          n.text_color,
@@ -89,7 +92,7 @@ export const listNotebooks = async (
     .prepare(
       notebookSelectSql(
         `WHERE n.workspace_id = ? AND n.is_deleted = 0 ${accessFilter}
-         GROUP BY n.id, n.parent_id, n.name, n.slug, n.icon, n.color, n.text_color, n.color_target, n.is_bold, n.icon_inverted, n.row_inverted, n.sort_order, n.created_at, n.updated_at
+         GROUP BY n.id, n.parent_id, n.name, n.slug, n.section, n.icon, n.color, n.text_color, n.color_target, n.is_bold, n.icon_inverted, n.row_inverted, n.sort_order, n.created_at, n.updated_at
          ORDER BY n.parent_id IS NOT NULL, n.sort_order ASC, n.name ASC`
       )
     )
@@ -178,7 +181,7 @@ export const getNotebook = async (
     .prepare(
       notebookSelectSql(
         `WHERE n.id = ? AND n.workspace_id = ? AND n.is_deleted = 0
-         GROUP BY n.id, n.parent_id, n.name, n.slug, n.icon, n.color, n.text_color, n.color_target, n.is_bold, n.icon_inverted, n.row_inverted, n.sort_order, n.created_at, n.updated_at`
+         GROUP BY n.id, n.parent_id, n.name, n.slug, n.section, n.icon, n.color, n.text_color, n.color_target, n.is_bold, n.icon_inverted, n.row_inverted, n.sort_order, n.created_at, n.updated_at`
       )
     )
     .bind(id, workspaceId)
@@ -201,8 +204,15 @@ export const createNotebookRecord = async (
 ) => {
   const parentId = input.parentId ?? null;
 
-  if (parentId && !(await notebookExists(db, workspaceId, parentId))) {
-    throw new AppError("not_found", "Parent notebook not found", 404);
+  let section: NotebookSection = input.section === "wiki" ? "wiki" : "notebook";
+  if (parentId) {
+    const parent = await db.prepare(
+      "SELECT section FROM notebooks WHERE id = ? AND workspace_id = ? AND is_deleted = 0",
+    ).bind(parentId, workspaceId).first<{ section?: NotebookSection }>();
+    if (!parent) {
+      throw new AppError("not_found", "Parent notebook not found", 404);
+    }
+    section = parent.section === "wiki" ? "wiki" : "notebook";
   }
 
   const id = createId("nb");
@@ -212,13 +222,14 @@ export const createNotebookRecord = async (
   await db.batch([
     db
       .prepare(
-        `INSERT INTO notebooks (id, workspace_id, parent_id, name, slug, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO notebooks (id, workspace_id, parent_id, name, slug, section, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .bind(id, workspaceId, parentId, input.name, slugify(input.name), sortOrder, now, now),
+      .bind(id, workspaceId, parentId, input.name, slugify(input.name), section, sortOrder, now, now),
     auditStatement(db, actor.actorType, actor.actorId, "notebook.create", "notebook", id, {
       name: input.name,
       parentId,
+      section,
       sortOrder,
     }),
   ]);
@@ -250,35 +261,58 @@ export const updateNotebookRecord = async (
   const nextSortOrder = input.sortOrder ?? current.sortOrder;
   const nextSlug = isInboxNotebook(current, workspaceId) ? "inbox" : slugify(nextName);
   const now = isoNow();
+  let nextSection: NotebookSection = input.section ?? current.section ?? "notebook";
 
   if (nextParentId === id) {
     throw new AppError("bad_request", "Notebook cannot be its own parent", 400);
   }
 
   if (nextParentId) {
-    if (!(await notebookExists(db, workspaceId, nextParentId))) {
+    const parent = await db.prepare(
+      "SELECT section FROM notebooks WHERE id = ? AND workspace_id = ? AND is_deleted = 0",
+    ).bind(nextParentId, workspaceId).first<{ section?: NotebookSection }>();
+    if (!parent) {
       throw new AppError("not_found", "Parent notebook not found", 404);
     }
 
     if (await isNotebookDescendant(db, workspaceId, nextParentId, id)) {
       throw new AppError("notebook_cycle", "Notebook cannot be moved into its own descendant.", 409);
     }
+    if (input.parentId !== undefined && input.section === undefined) {
+      nextSection = parent.section === "wiki" ? "wiki" : "notebook";
+    }
   }
 
-  await db.batch([
+  const currentSection: NotebookSection = current.section === "wiki" ? "wiki" : "notebook";
+  const updateStatements = [
     db
       .prepare(
         `UPDATE notebooks
-         SET name = ?, slug = ?, parent_id = ?, sort_order = ?, icon = ?, color = ?, text_color = ?, color_target = ?, is_bold = ?, icon_inverted = ?, row_inverted = ?, updated_at = ?
+         SET name = ?, slug = ?, parent_id = ?, section = ?, sort_order = ?, icon = ?, color = ?, text_color = ?, color_target = ?, is_bold = ?, icon_inverted = ?, row_inverted = ?, updated_at = ?
          WHERE id = ? AND workspace_id = ? AND is_deleted = 0`
       )
-      .bind(nextName, nextSlug, nextParentId ?? null, nextSortOrder,
+      .bind(nextName, nextSlug, nextParentId ?? null, nextSection, nextSortOrder,
         input.icon === undefined ? current.icon : input.icon,
         input.color === undefined ? current.color : input.color,
         input.textColor === undefined ? current.textColor : input.textColor,
         input.colorTarget ?? current.colorTarget ?? "icon", Number(input.isBold ?? current.isBold ?? false), Number(input.iconInverted ?? current.iconInverted ?? false), Number(input.rowInverted ?? current.rowInverted ?? false), now, id, workspaceId),
     auditStatement(db, actor.actorType, actor.actorId, "notebook.update", "notebook", id, input),
-  ]);
+  ];
+
+  if (nextSection !== currentSection) {
+    const subtree = await listActiveNotebookTree(db, workspaceId, id);
+    const descendantIds = subtree.map((node) => node.id).filter((nodeId) => nodeId !== id);
+    for (const chunk of chunkValues(descendantIds, NOTEBOOK_DELETE_ID_CHUNK)) {
+      const placeholders = chunk.map(() => "?").join(", ");
+      updateStatements.push(
+        db.prepare(
+          `UPDATE notebooks SET section = ?, updated_at = ? WHERE workspace_id = ? AND id IN (${placeholders}) AND is_deleted = 0`,
+        ).bind(nextSection, now, workspaceId, ...chunk),
+      );
+    }
+  }
+
+  await db.batch(updateStatements);
 
   const notebook = await getNotebook(db, workspaceId, id);
 

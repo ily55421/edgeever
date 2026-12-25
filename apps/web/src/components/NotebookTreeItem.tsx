@@ -23,7 +23,9 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { contentEnterMotion, selectionSettleMotion } from "@/lib/motion";
+import { selectionSettleMotion } from "@/lib/motion";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import type { NotebookFocusDirection } from "@/lib/notebook-tree-virtual";
 const ShareNotebookDialog = lazy(() => import("./dialogs/ShareNotebookDialog").then(module => ({ default: module.ShareNotebookDialog })));
 
 const NOTEBOOK_DRAG_EXPAND_DELAY_MS = 520;
@@ -44,7 +46,7 @@ const NotebookTreeItemInner = ({
   onDragScroll,
   collapsedNotebookIds,
   onOpenChange,
-  expandSiblingsRequest,
+  onNavigate,
   onExpandSiblings,
   showDescendantNotes,
   sharedNotebookIds,
@@ -65,7 +67,7 @@ const NotebookTreeItemInner = ({
   onDragScroll: (event: DragEvent<HTMLDivElement>) => void;
   collapsedNotebookIds: ReadonlySet<string>;
   onOpenChange: (notebookId: string, open: boolean) => void;
-  expandSiblingsRequest: { parentId: string | null; token: number } | null;
+  onNavigate?: (notebookId: string, direction: NotebookFocusDirection) => void;
   onExpandSiblings: (parentId: string | null) => void;
   showDescendantNotes: boolean;
   sharedNotebookIds?: ReadonlySet<string>;
@@ -78,28 +80,13 @@ const NotebookTreeItemInner = ({
   const shareActionLabel = t("sharing.notebookTitle");
   const open = !collapsedNotebookIds.has(node.id);
   const hasChildren = node.children.length > 0;
-  const [renderedChildren, setRenderedChildren] = useState(open);
-  const [accordionOpen, setAccordionOpen] = useState(open);
   const showsSplitCount = !showDescendantNotes && hasChildren;
   const selected = node.id === selectedNotebookId;
   const isInbox = node.slug === "inbox";
   const copyIdLabel = t(node.pendingCreation ? "notebookTree.copyIdAfterSync" : "notebookTree.copyId");
   const [dropPosition, setDropPosition] = useState<NotebookDropPosition | null>(null);
-  const [actionsOpen, setActionsOpen] = useState(false);
-  const actionsRef = useRef<HTMLDivElement>(null);
   const expandTimerRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    if (!hasChildren) {
-      return;
-    }
-    if (open) {
-      setRenderedChildren(true);
-      const frame = window.requestAnimationFrame(() => setAccordionOpen(true));
-      return () => window.cancelAnimationFrame(frame);
-    }
-    setAccordionOpen(false);
-  }, [hasChildren, open]);
   const clearExpandTimer = () => {
     if (expandTimerRef.current === null) {
       return;
@@ -111,28 +98,7 @@ const NotebookTreeItemInner = ({
 
   useEffect(() => () => clearExpandTimer(), []);
 
-  useEffect(() => {
-    if (!actionsOpen) {
-      return;
-    }
 
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (!actionsRef.current?.contains(event.target as Node)) {
-        setActionsOpen(false);
-      }
-    };
-
-    document.addEventListener("pointerdown", closeOnOutsidePointer);
-    return () => document.removeEventListener("pointerdown", closeOnOutsidePointer);
-  }, [actionsOpen]);
-
-  useEffect(() => {
-    if (!expandSiblingsRequest || expandSiblingsRequest.parentId !== node.parentId || !hasChildren) {
-      return;
-    }
-
-    onOpenChange(node.id, true);
-  }, [expandSiblingsRequest, hasChildren, node.id, node.parentId, onOpenChange]);
 
   const scheduleDragExpand = (position: NotebookDropPosition) => {
     if (!hasChildren || open || position !== "inside") {
@@ -282,10 +248,12 @@ const NotebookTreeItemInner = ({
                   if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End") {
                     event.preventDefault();
                     event.stopPropagation();
-                    focusNotebookTreeButton(
-                      event.currentTarget,
-                      event.key === "Home" ? "first" : event.key === "End" ? "last" : event.key === "ArrowDown" ? "next" : "previous"
-                    );
+                    const direction = event.key === "Home" ? "first" : event.key === "End" ? "last" : event.key === "ArrowDown" ? "next" : "previous";
+                    if (onNavigate) {
+                      onNavigate(node.id, direction);
+                    } else {
+                      focusNotebookTreeButton(event.currentTarget, direction);
+                    }
                     return;
                   }
 
@@ -333,125 +301,66 @@ const NotebookTreeItemInner = ({
                   {formatNotebookMemoCount({ directCount: node.directMemoCount, totalCount: node.memoCount, hasChildren }, showDescendantNotes)}
                 </span>
               </button>
-            <div ref={actionsRef} className="relative shrink-0">
+            <div className="relative shrink-0">
+              <DropdownMenu modal={false}>
                 <Tooltip><TooltipTrigger asChild>
-                  <button
-                    className={cn(
-                      "edgeever-reveal-on-touch h-6 w-6 items-center justify-center rounded-md transition-colors duration-150",
-                      directlyShared ? "flex" : "hidden group-focus-within:flex group-hover:flex",
-                      selected ? "hover:bg-slate-200" : "hover:bg-slate-100"
-                    )}
-                    type="button"
-                    aria-label={t("notebookTree.actionsAria", { name: node.name })}
-                    aria-expanded={actionsOpen}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setActionsOpen((openValue) => !openValue);
-                    }}
-                  >
-                    <MoreHorizontal className="h-3.5 w-3.5" />
-                  </button>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      className={cn(
+                        "edgeever-reveal-on-touch h-6 w-6 items-center justify-center rounded-md transition-colors duration-150",
+                        directlyShared ? "flex" : "hidden group-focus-within:flex group-hover:flex",
+                        selected ? "hover:bg-slate-200" : "hover:bg-slate-100"
+                      )}
+                      type="button"
+                      aria-label={t("notebookTree.actionsAria", { name: node.name })}
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <MoreHorizontal className="h-3.5 w-3.5" />
+                    </button>
+                  </DropdownMenuTrigger>
                 </TooltipTrigger><TooltipContent>{t("notebookTree.actions")}</TooltipContent></Tooltip>
-              {actionsOpen && (
-                <m.div className="absolute right-0 top-8 z-50 w-44 overflow-hidden rounded-md border border-slate-200 bg-card p-1 text-slate-950 shadow-lg" {...contentEnterMotion}>
-                  <button
-                    className="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-xs outline-none hover:bg-slate-100"
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setActionsOpen(false);
-                      onCreateNotebook(node.id);
-                    }}
-                  >
+                <DropdownMenuContent align="end" className="w-44" onClick={(event) => event.stopPropagation()}>
+                  <DropdownMenuItem className="h-9 gap-2" onSelect={() => onCreateNotebook(node.id)}>
                     <Plus className="h-4 w-4" />
                     {t("notebookTree.newChild")}
-                  </button>
-                  <button
-                    className="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-xs outline-none hover:bg-slate-100"
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setActionsOpen(false);
-                      onImportMarkdown(node.id);
-                    }}
-                  >
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="h-9 gap-2" onSelect={() => onImportMarkdown(node.id)}>
                     <FileUp className="h-4 w-4" />
                     {t("noteImport.markdownImport")}
-                  </button>
-                  <button
-                    className="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-xs outline-none hover:bg-slate-100"
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setActionsOpen(false);
-                      onRenameNotebook(node);
-                    }}
-                  >
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="h-9 gap-2" onSelect={() => onRenameNotebook(node)}>
                     <Pencil className="h-4 w-4" />
                     {t("notebookTree.rename")}
-                  </button>
-                  <button
-                    className="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-xs hover:bg-slate-100 focus-visible:ring-2 disabled:opacity-50"
-                    type="button"
-                    disabled={node.pendingCreation}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setActionsOpen(false);
-                      onCopyNotebookId(node.id);
-                    }}
-                  >
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="h-9 gap-2" disabled={node.pendingCreation} onSelect={() => onCopyNotebookId(node.id)}>
                     <Copy className="h-4 w-4 shrink-0" />
                     {copyIdLabel}
-                  </button>
-                  <button className="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-xs outline-none hover:bg-slate-100"
-                    type="button" onClick={event => { event.stopPropagation(); setActionsOpen(false); onEditNotebookAppearance(node); }}>
-                    <Palette className="h-4 w-4" />{t("notebookAppearance.title")}
-                  </button>
-                  <button
-                    className="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-xs outline-none hover:bg-slate-100"
-                    type="button"
-                    onClick={event => { event.stopPropagation(); setActionsOpen(false); setShareOpen(true); }}
-                  >
-                    <Share2 className="h-4 w-4" />{shareActionLabel}
-                  </button>
-                {isInbox ? (
-                  <>
-                    <div className="-mx-1 my-1 h-px bg-slate-100" />
-                    <div
-                      className="flex w-full cursor-not-allowed flex-col gap-0.5 rounded-sm px-2 py-1.5 text-left text-xs text-slate-400"
-                      aria-disabled="true"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                      }}
-                    >
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="h-9 gap-2" onSelect={() => onEditNotebookAppearance(node)}>
+                    <Palette className="h-4 w-4" />
+                    {t("notebookAppearance.title")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="h-9 gap-2" onSelect={() => setShareOpen(true)}>
+                    <Share2 className="h-4 w-4" />
+                    {shareActionLabel}
+                  </DropdownMenuItem>
+                  <div className="-mx-1 my-1 h-px bg-slate-100" />
+                  {isInbox ? (
+                    <div className="flex cursor-not-allowed flex-col gap-0.5 px-2 py-1.5 text-xs text-slate-400" aria-disabled="true">
                       <span className="flex items-center gap-2">
                         <Trash2 className="h-4 w-4" />
                         {t("notebookTree.deleteNotebook")}
                       </span>
-                      <span className="pl-6 text-[11px] leading-4">
-                        {t("notebookTree.inboxDeleteHint")}
-                      </span>
+                      <span className="pl-6 text-[11px] leading-4">{t("notebookTree.inboxDeleteHint")}</span>
                     </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="-mx-1 my-1 h-px bg-slate-100" />
-                    <button
-                      className="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-xs text-rose-700 outline-none hover:bg-rose-50"
-                      type="button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setActionsOpen(false);
-                        onDeleteNotebook(node);
-                      }}
-                    >
+                  ) : (
+                    <DropdownMenuItem className="h-9 gap-2 text-rose-700 focus:bg-rose-50 focus:text-rose-700" onSelect={() => onDeleteNotebook(node)}>
                       <Trash2 className="h-4 w-4" />
                       {t("notebookTree.deleteNotebook")}
-                    </button>
-                  </>
-                )}
-                </m.div>
-              )}
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
             {dropPosition === "before" && (
               <div className="absolute top-0 right-2 h-[3px] bg-slate-400 rounded-full z-30 animate-pulse" style={{ left: `${20 + depth * 14}px` }} />
@@ -534,47 +443,6 @@ const NotebookTreeItemInner = ({
         </Suspense>
       ) : null}
 
-      {hasChildren && renderedChildren ? (
-        <div
-          className="edgeever-tree-accordion mt-0.5"
-          data-open={accordionOpen ? "true" : "false"}
-          inert={!open ? true : undefined}
-          aria-hidden={!open || undefined}
-        >
-          <div className="edgeever-tree-accordion__inner relative space-y-0.5 pt-0.5">
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-1 border-l border-slate-300/45 dark:border-white/10"
-              style={{ left: `${17 + depth * 14}px` }}
-            />
-            {node.children.map((child) => (
-              <NotebookTreeItem
-                key={child.id}
-                node={child}
-                depth={depth + 1}
-                selectedNotebookId={selectedNotebookId}
-                onSelect={onSelect}
-                onCreateNotebook={onCreateNotebook}
-                onRenameNotebook={onRenameNotebook}
-                onCopyNotebookId={onCopyNotebookId}
-                onImportMarkdown={onImportMarkdown}
-                onEditNotebookAppearance={onEditNotebookAppearance}
-                onDeleteNotebook={onDeleteNotebook}
-                onMoveNotebook={onMoveNotebook}
-                onMoveMemos={onMoveMemos}
-                onDragScroll={onDragScroll}
-                collapsedNotebookIds={collapsedNotebookIds}
-                onOpenChange={onOpenChange}
-                expandSiblingsRequest={expandSiblingsRequest}
-                onExpandSiblings={onExpandSiblings}
-                sharedNotebookIds={sharedNotebookIds}
-                inheritedPublic={publicNotebook}
-                showDescendantNotes={showDescendantNotes}
-              />
-            ))}
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 };

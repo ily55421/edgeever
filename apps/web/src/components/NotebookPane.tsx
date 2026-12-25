@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, type ReactNode, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import * as m from "motion/react-m";
@@ -16,6 +16,8 @@ import {
   PieChart,
   Table2,
   BookPlus,
+  BookOpen,
+  BookOpenCheck,
   ArrowDownWideNarrow,
   Notebook as NotebookIcon,
   Tag,
@@ -31,8 +33,11 @@ import {
   FileText,
   Upload,
   Workflow,
+  Search,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   DropdownMenu,
@@ -44,24 +49,29 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ClipboardCopyNotice } from "./ClipboardCopyNotice";
 import { copyTextToClipboard } from "@/lib/clipboard";
-import { NotebookTreeItem } from "./NotebookTreeItem";
+import { NotebookVirtualTree } from "./NotebookVirtualTree";
+import { SummaryAnalysisSection } from "./SummaryAnalysisSection";
+import { SUMMARY_ANALYSIS_TAG } from "@/lib/summary-analysis";
 import { api, getConfiguredDesktopApiBaseUrl } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { getDesktopQueryNetworkMode } from "@/lib/network-status";
 import { useShowDescendantNotesPreference } from "@/lib/descendant-notes-preference";
 import { BETA_BADGE_CLASSNAME } from "@/lib/workspace-ui";
-import type { Notebook, AuthUser, NoteCreateKind } from "@edgeever/shared";
+import type { Notebook, NotebookSection, AuthUser, NoteCreateKind } from "@edgeever/shared";
 import type { NotebookDropPosition, NotebookSortMode } from "@/lib/app-helpers";
 import type { SyncQueueSummary } from "@/lib/sync-queue";
 import {
   buildNotebookTree,
+  filterNotebookTree,
   getNotebookSortOptions,
   getNotebookSortComparator,
   hasEdgeEverDragData,
   readNotebookSectionCollapsedPreference,
+  readWikiSectionCollapsedPreference,
   readNotebookTreeCollapsedIdsPreference,
   readNotebookSortPreference,
   writeNotebookSectionCollapsedPreference,
+  writeWikiSectionCollapsedPreference,
   writeNotebookTreeCollapsedIdsPreference,
   writeNotebookSortPreference,
 } from "@/lib/app-helpers";
@@ -81,6 +91,8 @@ const DesktopSyncIssuesDialog = lazy(() => import("./DesktopSyncIssuesDialog").t
 const NOTEBOOK_SIDEBAR_ID = "edgeever-notebook-sidebar";
 const NOTEBOOK_DRAG_SCROLL_EDGE_PX = 56;
 const NOTEBOOK_DRAG_SCROLL_MAX_STEP_PX = 18;
+const EMPTY_NOTEBOOKS: Notebook[] = [];
+const EMPTY_COLLAPSED_IDS: ReadonlySet<string> = new Set();
 const SidebarNavButton = ({
   active = false,
   tone = "default",
@@ -536,6 +548,9 @@ export const NotebookPane = ({
   user,
   view,
   selectedNotebookId,
+  selectedTag,
+  selectedMemoId,
+  onSelectSummaryAnalysis,
   onSelect,
   onCreateNotebook,
   onRenameNotebook,
@@ -573,8 +588,11 @@ export const NotebookPane = ({
   user: AuthUser | null;
   view: string;
   selectedNotebookId: string | null;
+  selectedTag: string | null;
+  selectedMemoId: string | null;
+  onSelectSummaryAnalysis: (memoId?: string) => void;
   onSelect: (notebookId: string) => void;
-  onCreateNotebook: (parentId?: string | null) => void;
+  onCreateNotebook: (parentId?: string | null, section?: NotebookSection) => void;
   onRenameNotebook: (notebook: Notebook) => void;
   onImportMarkdown: (notebookId: string) => void;
   onEditNotebookAppearance: (notebook: Notebook) => void;
@@ -617,12 +635,28 @@ export const NotebookPane = ({
   // Temporarily keep template actions out of the primary workspace navigation.
   const showTemplateEntry = true;
   const notebookScrollRef = useRef<HTMLDivElement | null>(null);
+  const wikiScrollRef = useRef<HTMLDivElement | null>(null);
   const notebookDragScrollFrameRef = useRef<number | null>(null);
   const lastPointerSelectedIdRef = useRef<string | null>(null);
-  const [expandSiblingsRequest, setExpandSiblingsRequest] = useState<{ parentId: string | null; token: number } | null>(null);
   const [notebookSortMode, setNotebookSortMode] = useState<NotebookSortMode>(readNotebookSortPreference);
   const [collapsedNotebookIds, setCollapsedNotebookIds] = useState<Set<string>>(readNotebookTreeCollapsedIdsPreference);
   const [notebookSectionCollapsed, setNotebookSectionCollapsed] = useState(readNotebookSectionCollapsedPreference);
+  const [wikiSectionCollapsed, setWikiSectionCollapsed] = useState(readWikiSectionCollapsedPreference);
+  const [notebookSearch, setNotebookSearch] = useState("");
+  const searchQuery = useDeferredValue(notebookSearch.trim());
+  const searchActive = searchQuery.length > 0;
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const [searchCollapsed, setSearchCollapsed] = useState<{ query: string; ids: ReadonlySet<string> }>({ query: "", ids: EMPTY_COLLAPSED_IDS });
+  const visibleCollapsedIds = searchActive
+    ? searchCollapsed.query === searchQuery ? searchCollapsed.ids : EMPTY_COLLAPSED_IDS
+    : collapsedNotebookIds;
+  const notebooksCollapsed = !searchActive && notebookSectionCollapsed;
+  const wikisCollapsed = !searchActive && wikiSectionCollapsed;
+
+  useEffect(() => {
+    if (notebookScrollRef.current) notebookScrollRef.current.scrollTop = 0;
+    if (wikiScrollRef.current) wikiScrollRef.current.scrollTop = 0;
+  }, [searchQuery]);
 
   const handleSelectNotebook = useCallback((notebookId: string) => {
     lastPointerSelectedIdRef.current = notebookId;
@@ -631,10 +665,10 @@ export const NotebookPane = ({
 
   const [idCopyNotice, setIdCopyNotice] = useState<{ id: string; status: "copied" | "error" } | null>(null);
 
-  const handleCopyNotebookId = async (id: string) => {
+  const handleCopyNotebookId = useCallback(async (id: string) => {
     const copied = await copyTextToClipboard(id).catch(() => false);
     setIdCopyNotice({ id, status: copied ? "copied" : "error" });
-  };
+  }, []);
 
   useEffect(() => {
     if (!idCopyNotice) return;
@@ -658,17 +692,17 @@ export const NotebookPane = ({
 
   useEffect(() => () => stopNotebookDragAutoScroll(), [stopNotebookDragAutoScroll]);
 
-  const handleExpandNotebookSiblings = useCallback((parentId: string | null) => {
-    setExpandSiblingsRequest((current: { parentId: string | null; token: number } | null) => ({ parentId, token: (current?.token ?? 0) + 1 }));
-  }, []);
 
-  const handleNotebookScrollDragOver = (event: React.DragEvent<HTMLDivElement>) => {
+  const handleNotebookScrollDragOver = useCallback((event: React.DragEvent<HTMLDivElement>) => {
     if (!hasEdgeEverDragData(event.dataTransfer)) {
       stopNotebookDragAutoScroll();
       return;
     }
 
-    const scrollContainer = notebookScrollRef.current;
+    // 笔记本与 WIKI 使用独立滚动区：从事件目标找到所属分组，避免误滚其他分组。
+    const eventTarget = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    const scrollContainer =
+      eventTarget?.closest<HTMLDivElement>("[data-notebook-section-scroll]") ?? notebookScrollRef.current;
 
     if (!scrollContainer) {
       return;
@@ -700,7 +734,7 @@ export const NotebookPane = ({
     }
 
     notebookDragScrollFrameRef.current = window.requestAnimationFrame(tick);
-  };
+  }, [stopNotebookDragAutoScroll]);
 
   const notebooksQuery = useQuery({
     queryKey: ["notebooks"],
@@ -708,7 +742,7 @@ export const NotebookPane = ({
     networkMode: getDesktopQueryNetworkMode(),
   });
 
-  const notebooks = notebooksQuery.data?.notebooks ?? [];
+  const notebooks = notebooksQuery.data?.notebooks ?? EMPTY_NOTEBOOKS;
   const notebookSortOptions = useMemo(() => getNotebookSortOptions(t), [t]);
   const notebookSharesQuery = useQuery({
     queryKey: ["notebook-shares", getConfiguredDesktopApiBaseUrl(), user?.id],
@@ -718,7 +752,19 @@ export const NotebookPane = ({
     refetchOnMount: "always",
   });
   const sharedNotebookIds = useMemo(() => new Set(notebookSharesQuery.data?.shares.map(share => share.notebookId) ?? []), [notebookSharesQuery.data]);
-  const tree = useMemo(() => buildNotebookTree(notebooks, getNotebookSortComparator(notebookSortMode)), [notebooks, notebookSortMode]);
+  const notebookSectionItems = useMemo(
+    () => notebooks.filter((notebook) => (notebook.section ?? "notebook") !== "wiki"),
+    [notebooks]
+  );
+  const wikiSectionItems = useMemo(
+    () => notebooks.filter((notebook) => notebook.section === "wiki"),
+    [notebooks]
+  );
+  const comparator = useMemo(() => getNotebookSortComparator(notebookSortMode), [notebookSortMode]);
+  const tree = useMemo(() => buildNotebookTree(notebookSectionItems, comparator), [notebookSectionItems, comparator]);
+  const wikiTree = useMemo(() => buildNotebookTree(wikiSectionItems, comparator), [wikiSectionItems, comparator]);
+  const filteredTree = useMemo(() => filterNotebookTree(tree, searchQuery), [tree, searchQuery]);
+  const filteredWikiTree = useMemo(() => filterNotebookTree(wikiTree, searchQuery), [wikiTree, searchQuery]);
   const isLoading = notebooksQuery.isLoading;
   const activeNotebookSortLabel = notebookSortOptions.find((option) => option.value === notebookSortMode)?.label ?? t("options.notebookSort.nameAsc");
 
@@ -734,16 +780,37 @@ export const NotebookPane = ({
     writeNotebookSectionCollapsedPreference(notebookSectionCollapsed);
   }, [notebookSectionCollapsed]);
 
+  useEffect(() => {
+    writeWikiSectionCollapsedPreference(wikiSectionCollapsed);
+  }, [wikiSectionCollapsed]);
+
   const handleCreateRootNotebook = useCallback(() => {
     setNotebookSectionCollapsed(false);
-    onCreateNotebook(null);
+    onCreateNotebook(null, "notebook");
+  }, [onCreateNotebook]);
+
+  const handleCreateRootWiki = useCallback(() => {
+    setWikiSectionCollapsed(false);
+    onCreateNotebook(null, "wiki");
   }, [onCreateNotebook]);
 
   const handleToggleNotebookSection = useCallback(() => {
     setNotebookSectionCollapsed((collapsed) => !collapsed);
   }, []);
 
+  const handleToggleWikiSection = useCallback(() => {
+    setWikiSectionCollapsed((collapsed) => !collapsed);
+  }, []);
   const handleNotebookOpenChange = useCallback((notebookId: string, open: boolean) => {
+    if (searchActive) {
+      setSearchCollapsed((current) => {
+        const ids = new Set(current.query === searchQuery ? current.ids : EMPTY_COLLAPSED_IDS);
+        if (open) ids.delete(notebookId);
+        else ids.add(notebookId);
+        return { query: searchQuery, ids };
+      });
+      return;
+    }
     setCollapsedNotebookIds((current) => {
       if (current.has(notebookId) === !open) {
         return current;
@@ -757,33 +824,24 @@ export const NotebookPane = ({
       }
       return next;
     });
-  }, []);
+  }, [searchActive, searchQuery]);
 
-  useEffect(() => {
-    if (!selectedNotebookId) {
-      return;
+  const handleExpandNotebookSiblings = useCallback((parentId: string | null) => {
+    const siblingIds = notebooks.filter((notebook) => notebook.parentId === parentId).map((notebook) => notebook.id);
+    if (searchActive) {
+      setSearchCollapsed((current) => {
+        const ids = new Set(current.query === searchQuery ? current.ids : EMPTY_COLLAPSED_IDS);
+        for (const id of siblingIds) ids.delete(id);
+        return { query: searchQuery, ids };
+      });
+    } else {
+      setCollapsedNotebookIds((current) => {
+        const next = new Set(current);
+        for (const id of siblingIds) next.delete(id);
+        return next;
+      });
     }
-    if (lastPointerSelectedIdRef.current === selectedNotebookId) {
-      lastPointerSelectedIdRef.current = null;
-      return;
-    }
-
-    const frame = window.requestAnimationFrame(() => {
-      const container = notebookScrollRef.current;
-      if (!container) return;
-      const selectedNode = container.querySelector<HTMLElement>(
-        `[data-notebook-id="${CSS.escape(selectedNotebookId)}"]`
-      );
-      if (!selectedNode) return;
-      const containerRect = container.getBoundingClientRect();
-      const nodeRect = selectedNode.getBoundingClientRect();
-      if (nodeRect.top < containerRect.top + 8 || nodeRect.bottom > containerRect.bottom - 8) {
-        selectedNode.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      }
-    });
-
-    return () => window.cancelAnimationFrame(frame);
-  }, [selectedNotebookId, tree]);
+  }, [notebooks, searchActive, searchQuery]);
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden" data-notebook-sidebar-collapsed={collapsed ? "true" : "false"}>
       <div
@@ -900,21 +958,10 @@ export const NotebookPane = ({
         </div>
       </div>
 
-      <div
-        ref={notebookScrollRef}
-        className="flex-1 overflow-y-auto px-3 py-4 lg:pt-0"
-        onDragEnd={stopNotebookDragAutoScroll}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-            stopNotebookDragAutoScroll();
-          }
-        }}
-        onDragOver={handleNotebookScrollDragOver}
-        onDrop={stopNotebookDragAutoScroll}
-      >
+      <div className="shrink-0 px-3 pb-2 pt-1">
         <nav className="mb-1 space-y-1" aria-label={t("notebookPane.entries")}>
           <SidebarNavButton
-            active={view === "notebook" && selectedNotebookId === null}
+            active={view === "notebook" && selectedNotebookId === null && selectedTag === null}
             icon={<LayoutList className="h-4 w-4" />}
             label={t("notebookPane.allMemos")}
             onClick={onBackToList}
@@ -928,14 +975,51 @@ export const NotebookPane = ({
             />
           )}
         </nav>
-        <div className="my-2.5 h-px bg-[var(--workspace-divider)]/75" />
+        <div className="relative mt-1.5" role="search">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          <Input
+            ref={searchInputRef}
+            value={notebookSearch}
+            onChange={(event) => setNotebookSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                setNotebookSearch("");
+              }
+            }}
+            placeholder={`${t("mobileNotebookPicker.searchPlaceholder")} / ${t("notebookPane.wikis")}`}
+            aria-label={`${t("mobileNotebookPicker.searchPlaceholder")} / ${t("notebookPane.wikis")}`}
+            className="h-8 rounded-lg bg-card/60 pl-8 pr-8 text-xs"
+          />
+          {notebookSearch && (
+            <TooltipProvider delayDuration={350}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button type="button" className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-md text-slate-500 hover:bg-workspace-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400" aria-label={t("mobileNotebookPicker.clearSearch")} onClick={() => {
+                    setNotebookSearch("");
+                    searchInputRef.current?.focus();
+                  }}>
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>{t("mobileNotebookPicker.clearSearch")}</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )}
+        </div>
+      </div>
 
-        <div className="group mb-1.5 flex items-center justify-between gap-2">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-3 pb-4" data-notebook-sections>
+        <section
+          className={cn("flex min-h-0 flex-col", notebooksCollapsed ? "shrink-0" : "flex-1")}
+          data-notebook-section
+        >
+        <div className="group mb-1.5 flex shrink-0 items-center justify-between gap-2">
           <SidebarSectionLabel
             icon={<NotebookIcon className="h-3.5 w-3.5" />}
             label={t("notebookPane.notebooks")}
-            collapsed={notebookSectionCollapsed}
-            collapsible={!isLoading && tree.length > 0}
+            collapsed={notebooksCollapsed}
+            collapsible={!searchActive && !isLoading && tree.length > 0}
             onToggle={handleToggleNotebookSection}
             toggleLabel={t(notebookSectionCollapsed ? "notebookPane.expandNotebooks" : "notebookPane.collapseNotebooks")}
           />
@@ -989,48 +1073,164 @@ export const NotebookPane = ({
           </div>
         </div>
 
-        {notebookSectionCollapsed ? null : isLoading ? (
-          <div className="mb-4 space-y-2 px-1 py-2" aria-label={t("notebookPane.loading")}>
-            {[0, 1, 2, 3].map((item) => (
-              <div key={item} className="flex h-8 items-center gap-2.5 rounded-lg px-2">
-                <span className="edgeever-skeleton-shimmer h-4 w-4 shrink-0 rounded-md" />
-                <span
-                  className="edgeever-skeleton-shimmer h-3 rounded-full"
-                  style={{ width: `${56 + ((item * 19) % 30)}%` }}
-                />
-              </div>
-            ))}
+        {notebooksCollapsed ? null : isLoading ? (
+          <div
+            ref={notebookScrollRef}
+            className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
+            data-notebook-section-scroll
+            onDragEnd={stopNotebookDragAutoScroll}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                stopNotebookDragAutoScroll();
+              }
+            }}
+            onDragOver={handleNotebookScrollDragOver}
+            onDrop={stopNotebookDragAutoScroll}
+          >
+            <div className="mb-4 space-y-2 px-1 py-2" aria-label={t("notebookPane.loading")}>
+              {[0, 1, 2, 3].map((item) => (
+                <div key={item} className="flex h-8 items-center gap-2.5 rounded-lg px-2">
+                  <span className="edgeever-skeleton-shimmer h-4 w-4 shrink-0 rounded-md" />
+                  <span
+                    className="edgeever-skeleton-shimmer h-3 rounded-full"
+                    style={{ width: `${56 + ((item * 19) % 30)}%` }}
+                  />
+                </div>
+              ))}
+            </div>
           </div>
         ) : (
+          <div
+            ref={notebookScrollRef}
+            className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
+            data-notebook-section-scroll
+            onDragEnd={stopNotebookDragAutoScroll}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                stopNotebookDragAutoScroll();
+              }
+            }}
+            onDragOver={handleNotebookScrollDragOver}
+            onDrop={stopNotebookDragAutoScroll}
+          >
           <TooltipProvider delayDuration={350} skipDelayDuration={100}>
-            <div className="edgeever-tree-reveal mb-4 space-y-0.5" data-notebook-tree>
-              {tree.map((node) => (
-                <NotebookTreeItem
-                  key={node.id}
-                  node={node}
-                  depth={0}
+                <NotebookVirtualTree
+                  nodes={filteredTree}
+                  scrollRef={notebookScrollRef}
+                  lastPointerSelectedIdRef={lastPointerSelectedIdRef}
                   selectedNotebookId={selectedNotebookId}
                   onSelect={handleSelectNotebook}
                   onCreateNotebook={onCreateNotebook}
                   onCopyNotebookId={handleCopyNotebookId}
                   onRenameNotebook={onRenameNotebook}
                   onImportMarkdown={onImportMarkdown}
-                onEditNotebookAppearance={onEditNotebookAppearance}
+                  onEditNotebookAppearance={onEditNotebookAppearance}
                   onDeleteNotebook={onDeleteNotebook}
                   onMoveNotebook={handleMoveNotebook}
                   onMoveMemos={onMoveMemos}
                   onDragScroll={handleNotebookScrollDragOver}
-                  collapsedNotebookIds={collapsedNotebookIds}
+                  collapsedNotebookIds={visibleCollapsedIds}
                   onOpenChange={handleNotebookOpenChange}
-                  expandSiblingsRequest={expandSiblingsRequest}
                   onExpandSiblings={handleExpandNotebookSiblings}
                   sharedNotebookIds={sharedNotebookIds}
                   showDescendantNotes={showDescendantNotes}
                 />
-              ))}
-            </div>
           </TooltipProvider>
+          </div>
         )}
+        </section>
+
+        <div className="my-2.5 h-px shrink-0 bg-[var(--workspace-divider)]/75" />
+
+        <section
+          className={cn("flex min-h-0 flex-col", wikisCollapsed ? "shrink-0" : "flex-1")}
+          data-wiki-section
+        >
+        <div className="group mb-1.5 flex shrink-0 items-center justify-between gap-2" data-wiki-section-header>
+          <SidebarSectionLabel
+            icon={<BookOpen className="h-3.5 w-3.5" />}
+            label={t("notebookPane.wikis")}
+            collapsed={wikisCollapsed}
+            collapsible={!searchActive && !isLoading && wikiTree.length > 0}
+            onToggle={handleToggleWikiSection}
+            toggleLabel={t(wikiSectionCollapsed ? "notebookPane.expandWikis" : "notebookPane.collapseWikis")}
+          />
+          <div className="flex items-center gap-0.5 opacity-100 transition-opacity duration-200 lg:opacity-60 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
+            <TooltipProvider delayDuration={0} skipDelayDuration={0}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    className="flex h-6 w-6 items-center justify-center rounded-md text-slate-500 transition-[background-color,color,transform] duration-150 hover:bg-card/85 hover:text-slate-900 active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70"
+                    type="button"
+                    aria-label={t("notebookPane.newWiki")}
+                    onClick={handleCreateRootWiki}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">{t("notebookPane.newWiki")}</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          </div>
+        </div>
+
+        {wikisCollapsed ? null : isLoading ? null : filteredWikiTree.length === 0 ? (
+          <div className="mb-4 shrink-0 px-2 py-1 text-[11px] text-slate-400">
+            {searchActive ? null : t("notebookPane.wikiEmpty")}
+          </div>
+        ) : (
+          <div
+            ref={wikiScrollRef}
+            className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
+            data-notebook-section-scroll
+            onDragEnd={stopNotebookDragAutoScroll}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                stopNotebookDragAutoScroll();
+              }
+            }}
+            onDragOver={handleNotebookScrollDragOver}
+            onDrop={stopNotebookDragAutoScroll}
+          >
+          <TooltipProvider delayDuration={350} skipDelayDuration={100}>
+                <NotebookVirtualTree
+                  wiki
+                  nodes={filteredWikiTree}
+                  scrollRef={wikiScrollRef}
+                  lastPointerSelectedIdRef={lastPointerSelectedIdRef}
+                  selectedNotebookId={selectedNotebookId}
+                  onSelect={handleSelectNotebook}
+                  onCreateNotebook={onCreateNotebook}
+                  onCopyNotebookId={handleCopyNotebookId}
+                  onRenameNotebook={onRenameNotebook}
+                  onImportMarkdown={onImportMarkdown}
+                  onEditNotebookAppearance={onEditNotebookAppearance}
+                  onDeleteNotebook={onDeleteNotebook}
+                  onMoveNotebook={handleMoveNotebook}
+                  onMoveMemos={onMoveMemos}
+                  onDragScroll={handleNotebookScrollDragOver}
+                  collapsedNotebookIds={visibleCollapsedIds}
+                  onOpenChange={handleNotebookOpenChange}
+                  onExpandSiblings={handleExpandNotebookSiblings}
+                  sharedNotebookIds={sharedNotebookIds}
+                  showDescendantNotes={showDescendantNotes}
+                />
+          </TooltipProvider>
+          </div>
+        )}
+        </section>
+        {searchActive && !isLoading && filteredTree.length === 0 && filteredWikiTree.length === 0 && (
+          <p role="status" className="shrink-0 px-2 py-4 text-xs text-slate-500 break-words">
+            {t("mobileNotebookPicker.noSearchResult", { query: searchQuery })}
+          </p>
+        )}
+        <SummaryAnalysisSection
+          repository={repository}
+          active={view === "notebook" && selectedTag === SUMMARY_ANALYSIS_TAG}
+          selectedMemoId={selectedMemoId}
+          search={searchQuery}
+          onSelect={onSelectSummaryAnalysis}
+        />
 
       </div>
       </div>
@@ -1088,16 +1288,28 @@ export const NotebookPane = ({
 
             <nav className="flex min-h-0 flex-1 flex-col items-center gap-1" aria-label={t("notebookPane.entries")}>
               <SidebarRailButton
-                active={view === "notebook" && selectedNotebookId === null}
+                active={view === "notebook" && selectedNotebookId === null && selectedTag === null}
                 icon={<LayoutList className="h-4 w-4" />}
                 label={t("notebookPane.allMemos")}
                 onClick={onBackToList}
               />
               <SidebarRailButton
-                active={view === "notebook" && selectedNotebookId !== null}
+                active={view === "notebook" && selectedNotebookId !== null && notebookSectionItems.some((item) => item.id === selectedNotebookId)}
                 icon={<NotebookIcon className="h-4 w-4" />}
                 label={t("notebookPane.notebooks")}
                 onClick={onToggleCollapsed}
+              />
+              <SidebarRailButton
+                active={view === "notebook" && selectedNotebookId !== null && wikiSectionItems.some((item) => item.id === selectedNotebookId)}
+                icon={<BookOpen className="h-4 w-4" />}
+                label={t("notebookPane.wikis")}
+                onClick={onToggleCollapsed}
+              />
+              <SidebarRailButton
+                active={view === "notebook" && selectedTag === SUMMARY_ANALYSIS_TAG}
+                icon={<BookOpenCheck className="h-4 w-4" />}
+                label={t("summaryAnalysis.title")}
+                onClick={() => onSelectSummaryAnalysis()}
               />
               <div className="my-1 h-px w-5 bg-[var(--workspace-divider)]/80" />
               <SidebarRailButton icon={<Tag className="h-4 w-4" />} label={t("mobileSheets.tags")} onClick={onOpenTags} />

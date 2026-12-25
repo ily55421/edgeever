@@ -7,6 +7,8 @@ import type { TokenNotebookAccess, TokenNotebookAccessLevel } from "./schemas";
 
 export type NoteCreateKind = DiagramKind | "infographic" | "table" | "poster";
 
+export type NotebookSection = "notebook" | "wiki";
+
 export type Notebook = {
   id: string;
   /** Set by local notebook lists while creation is awaiting server acknowledgement. */
@@ -14,6 +16,7 @@ export type Notebook = {
   parentId: string | null;
   name: string;
   slug: string | null;
+  section?: NotebookSection;
   icon: string | null;
   color: string | null;
   textColor?: string | null;

@@ -63,7 +63,7 @@ import { withRepositoryMutationEvents } from "@/lib/repository-events";
 
 export type EdgeEverRepository = {
   listNotebooks(): Promise<{ notebooks: Notebook[] }>;
-  createNotebook(input: { name: string; parentId?: string | null }): Promise<{ notebook: Notebook }>;
+  createNotebook(input: { name: string; parentId?: string | null; section?: "notebook" | "wiki" }): Promise<{ notebook: Notebook }>;
   updateNotebook(notebookId: string, input: NotebookUpdateInput): Promise<{ notebook: Notebook }>;
   deleteNotebook(notebookId: string): Promise<{ ok: true }>;
   trashNotebook(notebookId: string): Promise<{ ok: true }>;

@@ -625,7 +625,7 @@ export const getLocalNotebook = async (scope: string, notebookId: string) => {
   return result;
 };
 
-export const updateLocalNotebook = async (scope: string, notebookId: string, input: Partial<Pick<Notebook, "name" | "parentId" | "sortOrder" | "icon" | "color" | "textColor" | "colorTarget" | "isBold" | "iconInverted" | "rowInverted">>) => {
+export const updateLocalNotebook = async (scope: string, notebookId: string, input: Partial<Pick<Notebook, "name" | "parentId" | "section" | "sortOrder" | "icon" | "color" | "textColor" | "colorTarget" | "isBold" | "iconInverted" | "rowInverted">>) => {
   const notebook = await getLocalNotebook(scope, notebookId);
   if (!notebook) return null;
   const updated = { ...notebook, ...input, updatedAt: new Date().toISOString() };
@@ -731,13 +731,16 @@ export const reconcileLocalNotebooks = async (
   });
 };
 
-export const createLocalNotebook = async (scope: string, input: { name: string; parentId?: string | null }) => {
+export const createLocalNotebook = async (scope: string, input: { name: string; parentId?: string | null; section?: Notebook["section"] }) => {
   const now = new Date().toISOString();
+  const parent = input.parentId ? await getLocalNotebook(scope, input.parentId) : null;
+  const section = parent ? (parent.section ?? "notebook") : (input.section ?? "notebook");
   const notebook: Notebook = {
     id: `local_${createClientUuid()}`,
     parentId: input.parentId ?? null,
     name: input.name.trim(),
     slug: null,
+    section,
     icon: null,
     color: null,
     sortOrder: 0,

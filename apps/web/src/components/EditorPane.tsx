@@ -98,6 +98,7 @@ import {
   shouldSelectInsertedResources,
 } from "@/lib/resource-insertion-target";
 import { insertUploadedResources } from "@/lib/resource-insertion";
+import { isSummaryAnalysis, setSummaryAnalysisLinked } from "@/lib/summary-analysis";
 import {
   createSlashCommandExtension,
   type SlashCommandActions,
@@ -4357,6 +4358,14 @@ const RichEditorPane = ({
     && !hasUnsavedChanges;
   const saveStatusLabel = `${saveLabel} · ${t("editor.characterCount", { count: characterCount })}`;
 
+  const handleTagsChange = (nextTagsText: string) => {
+    if (memoFieldsRef.current.memoId === memo.id) memoFieldsRef.current = { ...memoFieldsRef.current, tagsText: nextTagsText };
+    setMemoFields((fields) => fields.memoId === memo.id ? { ...fields, tagsText: nextTagsText } : fields);
+    updatePropertyField("tags", parseTagsText(nextTagsText));
+    persistCurrentDraft(title, nextTagsText, getMobilePlainTextValue());
+    markDirty();
+  };
+
   return (
     <div className="relative flex h-full min-w-0 bg-transparent">
       <div ref={editorColumnRef} className="relative flex h-full min-w-0 min-h-0 flex-1 flex-col">
@@ -4521,15 +4530,7 @@ const RichEditorPane = ({
             title={title}
             onMobileNotebookPickerOpenChange={setMobileNotebookSheetOpen}
             onNotebookChange={handleNotebookChange}
-            onTagsChange={(nextTagsText) => {
-              if (memoFieldsRef.current.memoId === memo.id) memoFieldsRef.current = { ...memoFieldsRef.current, tagsText: nextTagsText };
-              setMemoFields((fields) => fields.memoId === memo.id
-                ? { ...fields, tagsText: nextTagsText }
-                : fields);
-              updatePropertyField("tags", parseTagsText(nextTagsText));
-              persistCurrentDraft(title, nextTagsText, getMobilePlainTextValue());
-              markDirty();
-            }}
+            onTagsChange={handleTagsChange}
             trailingActions={(
               <>
                 {!readOnly && (
@@ -4822,6 +4823,15 @@ const RichEditorPane = ({
               )}
               moreMenuItems={(
                 <>
+                {!effectiveReadOnly && (
+                  <DropdownMenuCheckboxItem
+                    checked={isSummaryAnalysis(parseTagsText(tagsText))}
+                    disabled={saveMutation.isPending || memo.isDeleted}
+                    onCheckedChange={(linked) => handleTagsChange(setSummaryAnalysisLinked(parseTagsText(tagsText), linked).join(", "))}
+                  >
+                    {t("summaryAnalysis.linkAction")}
+                  </DropdownMenuCheckboxItem>
+                )}
                 <DropdownMenuItem
                   className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
                   disabled={isLocalMemoId(memo.id)}

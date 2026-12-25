@@ -77,12 +77,13 @@ export const restoreJsonNotebooks = async (
 
   await db.batch(notebooks.map((notebook) => db.prepare(
     `INSERT INTO notebooks (
-      id, workspace_id, parent_id, name, slug, icon, color, text_color, color_target, is_bold, icon_inverted, row_inverted, sort_order, is_deleted, created_at, updated_at, deleted_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL)
+      id, workspace_id, parent_id, name, slug, section, icon, color, text_color, color_target, is_bold, icon_inverted, row_inverted, sort_order, is_deleted, created_at, updated_at, deleted_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL)
     ON CONFLICT(id) DO UPDATE SET
       parent_id = excluded.parent_id,
       name = excluded.name,
       slug = excluded.slug,
+      section = excluded.section,
       icon = excluded.icon,
       color = excluded.color,
       text_color = excluded.text_color,
@@ -100,6 +101,7 @@ export const restoreJsonNotebooks = async (
     notebook.parentId,
     notebook.name,
     notebook.slug,
+    notebook.section ?? "notebook",
     notebook.icon,
     notebook.color,
     notebook.textColor ?? null,

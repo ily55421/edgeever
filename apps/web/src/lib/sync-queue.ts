@@ -793,6 +793,7 @@ const syncQueueItem = async (item: SyncQueueItem): Promise<SyncQueueResult> => {
     const result = await api.updateNotebook(String(payload.notebookId ?? item.memoId), {
       name: typeof payload.name === "string" ? payload.name : undefined,
       parentId: Object.prototype.hasOwnProperty.call(payload, "parentId") ? (typeof payload.parentId === "string" ? payload.parentId : null) : undefined,
+      section: payload.section === "wiki" || payload.section === "notebook" ? payload.section : undefined,
       sortOrder: typeof payload.sortOrder === "number" ? payload.sortOrder : undefined,
       icon: payload.icon === null || typeof payload.icon === "string" ? payload.icon : undefined,
       color: payload.color === null || typeof payload.color === "string" ? payload.color : undefined,
@@ -806,7 +807,7 @@ const syncQueueItem = async (item: SyncQueueItem): Promise<SyncQueueResult> => {
   }
   if (item.kind === "notebook.create") {
     const payload = item.payload as LocalActionPayload;
-    const result = await api.createNotebook({ name: String(payload.name ?? ""), parentId: typeof payload.parentId === "string" ? payload.parentId : null });
+    const result = await api.createNotebook({ name: String(payload.name ?? ""), parentId: typeof payload.parentId === "string" ? payload.parentId : null, ...(payload.section === "wiki" || payload.section === "notebook" ? { section: payload.section } : {}) });
     return result.notebook;
   }
   if (item.kind === "notebook.delete") {
