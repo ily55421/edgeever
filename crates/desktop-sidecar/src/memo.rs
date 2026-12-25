@@ -538,53 +538,62 @@ pub(crate) fn list_memos(database: &Connection, params: &Value) -> Result<Value,
         .and_then(Value::as_i64)
         .unwrap_or(0)
         .max(0);
-    let where_clause = format!(
-        "m.is_deleted = ?1 AND (?2 = '' OR lower(COALESCE(NULLIF(m.title, ''), '无标题笔记') || ' ' || m.excerpt || ' ' || c.content_text || ' ' || m.tags_json) LIKE '%' || lower(?2) || '%')
-            AND (?3 IS NULL OR m.notebook_id = ?3)
-            AND (?4 = '[]' OR m.notebook_id IN (SELECT value FROM json_each(?4)))
-            AND (?5 = '' OR EXISTS (
-                SELECT 1 FROM json_each(m.tags_json) AS memo_tag
-                WHERE LOWER(TRIM(CAST(memo_tag.value AS TEXT))) = LOWER(?5)
-            )){filter}"
-    );
+    let mut bindings = vec![rusqlite::types::Value::Integer(trash as i64)];
+    let mut where_clause = String::from("m.is_deleted = ?");
+    if !q.is_empty() {
+        where_clause.push_str(" AND lower(COALESCE(NULLIF(m.title, ''), '无标题笔记') || ' ' || m.excerpt || ' ' || c.content_text || ' ' || m.tags_json) LIKE '%' || lower(?) || '%'");
+        bindings.push(q.into());
+    }
+    if let Some(notebook_id) = notebook_id {
+        where_clause.push_str(" AND m.notebook_id = ?");
+        bindings.push(notebook_id.to_owned().into());
+    }
+    if notebook_ids_json != "[]" {
+        where_clause.push_str(" AND m.notebook_id IN (SELECT value FROM json_each(?))");
+        bindings.push(notebook_ids_json.into());
+    }
+    if !tag.is_empty() {
+        where_clause.push_str(" AND EXISTS (SELECT 1 FROM json_each(m.tags_json) AS memo_tag WHERE LOWER(TRIM(CAST(memo_tag.value AS TEXT))) = LOWER(?))");
+        bindings.push(tag.into());
+    }
+    where_clause.push_str(filter);
+    let total = if bool_param(params, "includeTotal", true) {
+        let count_query = format!(
+            "SELECT COUNT(*) FROM memos m JOIN memo_contents c ON c.memo_id = m.id WHERE {where_clause}"
+        );
+        Some(database.query_row(&count_query, rusqlite::params_from_iter(bindings.iter()), |row| row.get::<_, i64>(0)).map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
+    // 后续页只多读一条来判定分页边界，避免再次扫描全库计算总数。
+    bindings.push((limit + 1).into());
+    bindings.push(offset.into());
     let query = format!("SELECT m.id, m.notebook_id, m.title, m.excerpt, m.tags_json, m.is_pinned, m.is_archived, m.is_deleted,
                 c.revision, m.created_at, m.updated_at, m.deleted_at, c.content_markdown
            FROM memos m JOIN memo_contents c ON c.memo_id = m.id
           WHERE {where_clause}
-          ORDER BY {pinned_order}{order} LIMIT ?6 OFFSET ?7");
+          ORDER BY {pinned_order}{order} LIMIT ? OFFSET ?");
     let mut statement = database.prepare(&query).map_err(|e| e.to_string())?;
     let rows = statement
         .query_map(
-            rusqlite::params![
-                trash as i64,
-                q,
-                notebook_id,
-                notebook_ids_json,
-                tag,
-                limit,
-                offset
-            ],
+            rusqlite::params_from_iter(bindings.iter()),
             summary_from_row,
         )
         .map_err(|e| e.to_string())?;
     let memos: Result<Vec<_>, _> = rows.collect();
-    let count_query = format!(
-        "SELECT COUNT(*) FROM memos m JOIN memo_contents c ON c.memo_id = m.id WHERE {where_clause}"
-    );
-    let total: i64 = database
-        .query_row(
-            &count_query,
-            rusqlite::params![trash as i64, q, notebook_id, notebook_ids_json, tag],
-            |row| row.get(0),
-        )
-        .map_err(|e| e.to_string())?;
-    let memos = memos.map_err(|e| e.to_string())?;
-    let next_cursor = if offset + (memos.len() as i64) < total {
+    let mut memos = memos.map_err(|e| e.to_string())?;
+    let has_more = memos.len() > limit as usize;
+    memos.truncate(limit as usize);
+    let next_cursor = if has_more {
         Some((offset + memos.len() as i64).to_string())
     } else {
         None
     };
-    Ok(json!({ "memos": memos, "totalCount": total, "nextCursor": next_cursor }))
+    let mut result = json!({ "memos": memos, "nextCursor": next_cursor });
+    if let Some(total) = total {
+        result["totalCount"] = json!(total);
+    }
+    Ok(result)
 }
 
 pub(crate) fn create_memo(database: &Connection, params: &Value) -> Result<Value, String> {
@@ -885,4 +894,136 @@ pub(crate) fn restore_memo_revision(
         }),
     )?;
     memo_value(database, &memo_id, true).map(|memo| json!({ "memo": memo }))
+}
+
+#[cfg(test)]
+mod list_budget_tests {
+    use super::*;
+    use std::ffi::{c_void, CStr};
+
+    #[derive(Clone, Default, Debug)]
+    struct QueryWork {
+        counts: usize,
+        steps: i64,
+    }
+
+    unsafe extern "C" fn collect_work(
+        _: u32,
+        context: *mut c_void,
+        statement: *mut c_void,
+        _: *mut c_void,
+    ) -> i32 {
+        let statement = statement.cast::<rusqlite::ffi::sqlite3_stmt>();
+        let sql = CStr::from_ptr(rusqlite::ffi::sqlite3_sql(statement)).to_string_lossy();
+        if sql.starts_with("SELECT") {
+            let work = &mut *context.cast::<QueryWork>();
+            work.counts += usize::from(sql.starts_with("SELECT COUNT(*)"));
+            work.steps += rusqlite::ffi::sqlite3_stmt_status(
+                statement,
+                rusqlite::ffi::SQLITE_STMTSTATUS_VM_STEP,
+                0,
+            ) as i64;
+        }
+        0
+    }
+
+    struct Trace<'a> {
+        database: &'a Connection,
+        work: Box<QueryWork>,
+    }
+
+    impl Drop for Trace<'_> {
+        fn drop(&mut self) {
+            unsafe {
+                rusqlite::ffi::sqlite3_trace_v2(self.database.handle(), 0, None, std::ptr::null_mut());
+            }
+        }
+    }
+
+    fn measure(database: &Connection, run: impl FnOnce()) -> QueryWork {
+        let mut trace = Trace { database, work: Box::default() };
+        unsafe {
+            rusqlite::ffi::sqlite3_trace_v2(
+                database.handle(),
+                rusqlite::ffi::SQLITE_TRACE_PROFILE as u32,
+                Some(collect_work),
+                (&mut *trace.work as *mut QueryWork).cast(),
+            );
+        }
+        run();
+        (*trace.work).clone()
+    }
+
+    fn fixture(count: usize) -> Connection {
+        let database = Connection::open_in_memory().unwrap();
+        database.execute_batch(
+            "CREATE TABLE memos (
+                id TEXT PRIMARY KEY, notebook_id TEXT, title TEXT, excerpt TEXT, tags_json TEXT,
+                is_pinned INTEGER, is_archived INTEGER, is_deleted INTEGER,
+                created_at TEXT, updated_at TEXT, deleted_at TEXT
+            );
+            CREATE TABLE memo_contents (memo_id TEXT PRIMARY KEY, revision INTEGER, content_markdown TEXT, content_text TEXT);
+            CREATE INDEX idx_memos_notebook_feed ON memos(notebook_id, is_deleted, updated_at DESC);
+            CREATE INDEX idx_memos_trash_feed ON memos(is_deleted, deleted_at DESC, updated_at DESC);"
+        ).unwrap();
+        let tx = database.unchecked_transaction().unwrap();
+        for index in 0..count {
+            let id = format!("memo-{index:05}");
+            tx.execute("INSERT INTO memos VALUES (?, ?, ?, '摘要', '[\"local\"]', 0, 0, 0, '2026', '2026', NULL)",
+                rusqlite::params![id, if index < 120 { "small" } else { "bulk" }, id]).unwrap();
+            tx.execute("INSERT INTO memo_contents VALUES (?, 1, '# 合成笔记', ?)",
+                rusqlite::params![id, format!("{} needle", "正文".repeat(1024))]).unwrap();
+        }
+        tx.commit().unwrap();
+        database
+    }
+
+    #[test]
+    fn list_pages_count_once_and_keep_all_matching_ids() {
+        let database = fixture(10_000);
+        let run = |every_page_total: bool| {
+            measure(&database, || {
+                let mut ids = std::collections::HashSet::new();
+                for page in 0..12 {
+                    let result = list_memos(&database, &json!({
+                        "notebookId": "small", "q": "needle", "tag": "LOCAL",
+                        "limit": 10, "offset": page * 10,
+                        "includeTotal": every_page_total || page == 0,
+                    })).unwrap();
+                    if every_page_total || page == 0 {
+                        assert_eq!(result["totalCount"], 120);
+                    } else {
+                        assert!(result.get("totalCount").is_none());
+                    }
+                    assert_eq!(result["memos"].as_array().unwrap().len(), 10);
+                    assert_eq!(result["nextCursor"].is_null(), page == 11);
+                    for memo in result["memos"].as_array().unwrap() {
+                        assert!(ids.insert(memo["id"].as_str().unwrap().to_owned()));
+                    }
+                }
+                assert_eq!(ids.len(), 120);
+            })
+        };
+        let repeated = run(true);
+        let once = run(false);
+        assert_eq!(repeated.counts, 12);
+        assert_eq!(once.counts, 1);
+        assert!(once.steps < repeated.steps);
+        eprintln!("分页读取预算：逐页计数 {repeated:?}，只计数一次 {once:?}");
+    }
+
+    #[test]
+    fn small_notebook_read_budget_is_independent_of_unrelated_notes() {
+        let work = |count| {
+            let database = fixture(count);
+            measure(&database, || {
+                let result = list_memos(&database, &json!({ "notebookId": "small", "limit": 10 })).unwrap();
+                assert_eq!(result["totalCount"], 120);
+            })
+        };
+        let small = work(1000);
+        let large = work(10_000);
+        assert!(large.steps <= small.steps * 2, "无关笔记增长不应触发全库扫描：{small:?} / {large:?}");
+        eprintln!("小笔记本读取预算：1000 条库 {small:?}，10000 条库 {large:?}");
+    }
 }

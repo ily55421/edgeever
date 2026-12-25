@@ -391,9 +391,18 @@ for (const sort of ["updated-desc", "created-desc", "title-asc", "title-desc"]) 
   const first = await list({ limit: 1 });
   assert.deepEqual(first.memos.map((memo) => memo.id), [olderMemo.id], sort);
   assert.equal(first.nextCursor, "1");
-  const rest = await list({ offset: Number(first.nextCursor), limit: 2 });
+  assert.equal(first.totalCount, 3);
+  const middle = await list({ offset: 1, limit: 1, includeTotal: false });
+  assert.equal(middle.memos.length, 1);
+  assert.equal(middle.nextCursor, "2");
+  assert.equal(Object.hasOwn(middle, "totalCount"), false);
+  const rest = await list({ offset: Number(first.nextCursor), limit: 2, includeTotal: false });
   assert.deepEqual(rest.memos.map((memo) => memo.id).sort(), [batchFirst.id, batchSecond.id].sort());
   assert.equal(rest.nextCursor, null);
+  assert.equal(Object.hasOwn(rest, "totalCount"), false);
+  const empty = await list({ offset: 3, limit: 2, includeTotal: false });
+  assert.deepEqual(empty.memos, []);
+  assert.equal(empty.nextCursor, null);
 }
 assert.equal((await request("memo.pinBatch", { memoIds: [olderMemo.id], isPinned: false })).updated, 1);
 assert.equal((await request("memo.list", { notebookId: batchNotebook.id, sort: "created-desc" })).memos.at(-1).id, olderMemo.id);
